@@ -10,6 +10,20 @@ The project is unfinished. Some workflows are only partly connected to the datab
 
 All current sample names, phone numbers, locations, order amounts and other records are fictional testing data. They do not represent real customers, drivers or transactions.
 
+## Preview
+
+Screenshots of the web build running locally with fictional demo data. The first image is a mockup that frames the real screens in phone outlines; the rest are real screenshots.
+
+![Delivery app mockup](docs/screenshots/delivery_mockup.jpg)
+
+| Role selection | Driver login |
+| --- | --- |
+| ![Role selection](docs/screenshots/role_selection.jpg) | ![Driver login](docs/screenshots/driver_login.jpg) |
+
+| Admin dashboard | Driver dashboard |
+| --- | --- |
+| ![Admin dashboard](docs/screenshots/admin_dashboard.jpg) | ![Driver dashboard](docs/screenshots/driver_dashboard.jpg) |
+
 ## Intended users
 
 - **Center owner / admin:** manage drivers, orders, assignments and delivery operations from a dashboard.
@@ -77,7 +91,7 @@ A successful analysis, test run or build has not yet been verified for this uplo
 - Driver and order repositories can seed sample records when configured collections are empty. Do not run against a live database without reviewing this behavior.
 - Synchronization and authentication need further security review before real use.
 - Android release signing and application identifiers still need release configuration.
-- Screenshots and a demo walkthrough will be added after the reviewed workflows are working reliably.
+- A demo walkthrough will be added after the reviewed workflows are working reliably.
 
 ## Next steps
 
