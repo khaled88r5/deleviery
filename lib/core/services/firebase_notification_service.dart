@@ -1,96 +1,86 @@
 import 'package:flutter/foundation.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import '../di/injection_container.dart';
-import '../../features/notifications/domain/entities/app_notification_entity.dart';
-import '../../features/notifications/presentation/providers/notification_provider.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  debugPrint('FCM Background message handling: ${message.messageId}');
-}
-
+/// Local device alerts for confirmed Firestore changes. No push sender or token.
 class FirebaseNotificationService {
-  static String? _fcmToken;
-  static bool _isInitialized = false;
+  static const channelId = 'dms_alerts';
+  static const channelName = 'إشعارات التطبيق';
+  static const channelDescription = 'إشعارات الطلبات والإسناد والتسليم';
+  static final _local = FlutterLocalNotificationsPlugin();
+  static bool _ready = false;
+  static Future<void>? _initialization;
+  static int _notificationId =
+      DateTime.now().millisecondsSinceEpoch % 1000000000;
 
-  static String? get fcmToken => _fcmToken;
-  static bool get isInitialized => _isInitialized;
+  static Future<void> initialize() => _initialization ??= _initialize();
 
-  static Future<void> initialize() async {
+  static Future<void> _initialize() async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
     try {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-      final messaging = FirebaseMessaging.instance;
-
-      // 1. Request notification permissions from device
-      final settings = await messaging.requestPermission(
-        alert: true,
-        announcement: false,
-        badge: true,
-        carPlay: false,
-        criticalAlert: false,
-        provisional: false,
-        sound: true,
+      await _local.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('ic_notification'),
+          iOS: DarwinInitializationSettings(
+            requestAlertPermission: true,
+            requestBadgePermission: true,
+            requestSoundPermission: true,
+          ),
+        ),
       );
-
-      debugPrint('FCM Authorization status: ${settings.authorizationStatus}');
-
-      // 2. Fetch device registration token (APNs on iOS / FCM on Android)
-      _fcmToken = await messaging.getToken();
-      debugPrint('=============================================');
-      debugPrint('🔥 FCM DEVICE TOKEN: $_fcmToken');
-      debugPrint('=============================================');
-
-      messaging.onTokenRefresh.listen((token) {
-        _fcmToken = token;
-        debugPrint('🔥 FCM Token refreshed: $token');
-      });
-
-      // 3. Handle Foreground messages
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        debugPrint('FCM onMessage received in foreground: ${message.notification?.title}');
-
-        final title = message.notification?.title ?? 'إشعار جديد من مركز التوزيع';
-        final body = message.notification?.body ?? '';
-
-        if (sl.isRegistered<NotificationProvider>()) {
-          sl<NotificationProvider>().addNotification(
-            AppNotificationEntity(
-              id: message.messageId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-              title: title,
-              message: body,
-              timestamp: DateTime.now(),
-              targetRole: NotificationRole.all,
-              type: NotificationType.generalAlert,
-            ),
-          );
-        }
-      });
-
-      // 4. Handle Notification click when opening the app
-      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        debugPrint('FCM onMessageOpenedApp clicked: ${message.data}');
-      });
-
-      _isInitialized = true;
+      final android = _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          channelId,
+          channelName,
+          description: channelDescription,
+          importance: Importance.high,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+      await android?.requestNotificationsPermission();
+      _ready = true;
     } catch (e) {
-      debugPrint('Firebase Notification Service initialization note: $e');
+      debugPrint('Could not initialize local notifications: $e');
     }
   }
 
-  /// Triggers a test in-app notification to verify notification sounds & counters
-  static void triggerTestNotification({required String title, required String body}) {
-    if (sl.isRegistered<NotificationProvider>()) {
-      sl<NotificationProvider>().addNotification(
-        AppNotificationEntity(
-          id: 'TEST-${DateTime.now().millisecondsSinceEpoch}',
-          title: title,
-          message: body,
-          timestamp: DateTime.now(),
-          targetRole: NotificationRole.all,
-          type: NotificationType.generalAlert,
+  static Future<void> showLocal({
+    required String title,
+    required String body,
+  }) async {
+    await initialize();
+    if (!_ready) return;
+    try {
+      await _local.show(
+        id: ++_notificationId,
+        title: title,
+        body: body,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+            icon: 'ic_notification',
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentSound: true,
+          ),
         ),
       );
+    } catch (e) {
+      debugPrint('Could not show local notification: $e');
     }
   }
 }

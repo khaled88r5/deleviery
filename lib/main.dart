@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
+
 import 'core/services/firebase_notification_service.dart';
 import 'firebase_options.dart';
 
@@ -50,23 +51,30 @@ class DeliveryManagementApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider<NotificationProvider>(
-          create: (_) => sl<NotificationProvider>(),
-        ),
         ChangeNotifierProvider<ShiftHistoryService>(
           create: (_) => sl<ShiftHistoryService>(),
         ),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => AuthProvider(authRepository: sl<AuthRepository>()),
         ),
+        ChangeNotifierProxyProvider<AuthProvider, NotificationProvider>(
+          lazy: false,
+          create: (_) => NotificationProvider(),
+          update: (_, auth, provider) => provider!..bind(auth.currentUser),
+        ),
         ChangeNotifierProvider<DriverProvider>(
-          create: (_) => DriverProvider(driverRepository: sl<DriverRepository>()),
+          create: (_) =>
+              DriverProvider(driverRepository: sl<DriverRepository>()),
         ),
         ChangeNotifierProvider<ServiceAreaProvider>(
-          create: (_) => ServiceAreaProvider(serviceAreaRepository: sl<ServiceAreaRepository>()),
+          create: (_) => ServiceAreaProvider(
+            serviceAreaRepository: sl<ServiceAreaRepository>(),
+          ),
         ),
         ChangeNotifierProvider<DistributionHubProvider>(
-          create: (_) => DistributionHubProvider(hubRepository: sl<DistributionHubRepository>()),
+          create: (_) => DistributionHubProvider(
+            hubRepository: sl<DistributionHubRepository>(),
+          ),
         ),
         ChangeNotifierProvider<OrderProvider>(
           create: (_) => OrderProvider(orderRepository: sl<OrderRepository>()),
@@ -78,7 +86,8 @@ class DeliveryManagementApp extends StatelessWidget {
             orderProvider: ctx.read<OrderProvider>(),
           ),
           update: (ctx, orderProvider, shiftProvider) {
-            final provider = shiftProvider ??
+            final provider =
+                shiftProvider ??
                 DriverShiftProvider(
                   locationService: sl<LocationService>(),
                   driverRepository: sl<DriverRepository>(),
@@ -108,11 +117,7 @@ class AppRootRouter extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
 
     if (auth.isLoading && auth.currentUser == null) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     if (!auth.isLoggedIn) {

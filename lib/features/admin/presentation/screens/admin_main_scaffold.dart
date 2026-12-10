@@ -1,6 +1,11 @@
+import '../../../../core/di/injection_container.dart';
+import '../../../../core/services/driver_location_service.dart';
+import '../../../drivers/presentation/providers/driver_provider.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -44,7 +49,9 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(
                 'إلغاء',
-                style: GoogleFonts.ibmPlexSansArabic(color: AppColors.textSecondary),
+                style: GoogleFonts.ibmPlexSansArabic(
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
             ElevatedButton(
@@ -55,13 +62,34 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
               },
               child: Text(
                 'تأكيد الخروج',
-                style: GoogleFonts.cairo(fontWeight: FontWeight.w700, color: Colors.white),
+                style: GoogleFonts.cairo(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
               ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  DriverProvider? _liveDrivers;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !sl.isRegistered<DriverLocationService>()) return;
+      _liveDrivers = context.read<DriverProvider>()
+        ..startLiveFeed(sl<DriverLocationService>());
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveDrivers?.stopLiveFeed();
+    super.dispose();
   }
 
   @override
@@ -94,7 +122,10 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                 decoration: const BoxDecoration(
                   color: AppColors.surfaceContainerLowest,
                   border: Border(
-                    left: BorderSide(color: AppColors.surfaceBorder, width: 0.8),
+                    left: BorderSide(
+                      color: AppColors.surfaceBorder,
+                      width: 0.8,
+                    ),
                   ),
                 ),
                 child: Column(
@@ -104,7 +135,10 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                       padding: const EdgeInsets.all(20),
                       decoration: const BoxDecoration(
                         border: Border(
-                          bottom: BorderSide(color: AppColors.surfaceBorder, width: 0.8),
+                          bottom: BorderSide(
+                            color: AppColors.surfaceBorder,
+                            width: 0.8,
+                          ),
                         ),
                       ),
                       child: Row(
@@ -150,7 +184,10 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                     // Nav links
                     Expanded(
                       child: ListView(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 16,
+                        ),
                         children: [
                           _buildRailNavItem(
                             index: 0,
@@ -177,13 +214,22 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                             label: 'الخريطة المباشرة',
                           ),
                           const SizedBox(height: 12),
-                          const Divider(color: AppColors.surfaceBorder, height: 1),
+                          const Divider(
+                            color: AppColors.surfaceBorder,
+                            height: 1,
+                          ),
                           const SizedBox(height: 12),
                           // Notifications item
                           ListTile(
                             dense: true,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            leading: const Icon(Icons.notifications_rounded, size: 20, color: AppColors.textSecondary),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            leading: const Icon(
+                              Icons.notifications_rounded,
+                              size: 20,
+                              color: AppColors.textSecondary,
+                            ),
                             title: Text(
                               'الإشعارات',
                               style: GoogleFonts.ibmPlexSansArabic(
@@ -192,14 +238,22 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                                 color: AppColors.textSecondary,
                               ),
                             ),
-                            trailing: const NotificationBellButton(isAdmin: true),
+                            trailing: const NotificationBellButton(
+                              isAdmin: true,
+                            ),
                             onTap: () {},
                           ),
                           // Logout item
                           ListTile(
                             dense: true,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            leading: const Icon(Icons.logout_rounded, size: 20, color: AppColors.error),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            leading: const Icon(
+                              Icons.logout_rounded,
+                              size: 20,
+                              color: AppColors.error,
+                            ),
                             title: Text(
                               'تسجيل الخروج',
                               style: GoogleFonts.ibmPlexSansArabic(
@@ -219,7 +273,10 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                       padding: const EdgeInsets.all(16),
                       decoration: const BoxDecoration(
                         border: Border(
-                          top: BorderSide(color: AppColors.surfaceBorder, width: 0.8),
+                          top: BorderSide(
+                            color: AppColors.surfaceBorder,
+                            width: 0.8,
+                          ),
                         ),
                       ),
                       child: Row(
@@ -354,15 +411,22 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                   style: GoogleFonts.ibmPlexSansArabic(
                     fontSize: 13,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.textPrimary,
                   ),
                 ),
               ),
               if (badgeText != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primary : AppColors.surfaceContainerLow,
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -370,7 +434,9 @@ class _AdminMainScaffoldState extends State<AdminMainScaffold> {
                     style: GoogleFonts.ibmPlexSansArabic(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: isSelected ? Colors.white : AppColors.textSecondary,
+                      color: isSelected
+                          ? Colors.white
+                          : AppColors.textSecondary,
                     ),
                   ),
                 ),

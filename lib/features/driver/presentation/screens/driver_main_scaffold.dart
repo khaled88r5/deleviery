@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../drivers/presentation/providers/driver_provider.dart';
@@ -25,7 +26,11 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
     setState(() => _currentIndex = index);
   }
 
-  void _confirmLogout(BuildContext context, AuthProvider auth, DriverShiftProvider shift) {
+  void _confirmLogout(
+    BuildContext context,
+    AuthProvider auth,
+    DriverShiftProvider shift,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => Directionality(
@@ -46,7 +51,9 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(
                 'إلغاء',
-                style: GoogleFonts.ibmPlexSansArabic(color: AppColors.textSecondary),
+                style: GoogleFonts.ibmPlexSansArabic(
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
             ElevatedButton(
@@ -54,7 +61,18 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
               onPressed: () async {
                 Navigator.of(ctx).pop();
                 if (shift.isOnShift) {
-                  await shift.endShift();
+                  final ended = await shift.endShift();
+                  if (!mounted) return;
+                  if (!ended) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'لم يتم إنهاء الشيفت. تحقق من الاتصال وحاول تاني.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
                 }
                 shift.reset();
                 _initializedDriverId = null;
@@ -62,7 +80,10 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
               },
               child: Text(
                 'تأكيد الخروج',
-                style: GoogleFonts.cairo(fontWeight: FontWeight.w700, color: Colors.white),
+                style: GoogleFonts.cairo(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
               ),
             ),
           ],
@@ -84,6 +105,7 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
     // Initialize shift provider if driver changed or not yet initialized
     if (currentDriver != null && _initializedDriverId != currentDriver.id) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _initializedDriverId == currentDriver.id) return;
         shift.initializeForDriver(currentDriver);
         _initializedDriverId = currentDriver.id;
       });
@@ -99,7 +121,9 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
     ];
 
     final driverName = currentDriver?.name ?? user?.name ?? 'سائق مسار';
-    final firstLetter = driverName.isNotEmpty ? driverName.substring(0, 1) : 'س';
+    final firstLetter = driverName.isNotEmpty
+        ? driverName.substring(0, 1)
+        : 'س';
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -155,7 +179,10 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
                               ),
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
                                 decoration: BoxDecoration(
                                   color: shift.isOnShift
                                       ? AppColors.successContainer
@@ -180,7 +207,9 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
                               Icon(
                                 Icons.gps_fixed_rounded,
                                 size: 12,
-                                color: shift.isOnShift ? AppColors.success : AppColors.textMuted,
+                                color: shift.isOnShift
+                                    ? AppColors.success
+                                    : AppColors.textMuted,
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -208,7 +237,11 @@ class _DriverMainScaffoldState extends State<DriverMainScaffold> {
                       const SizedBox(width: 4),
                       IconButton(
                         tooltip: 'تسجيل الخروج',
-                        icon: const Icon(Icons.logout_rounded, color: AppColors.error, size: 20),
+                        icon: const Icon(
+                          Icons.logout_rounded,
+                          color: AppColors.error,
+                          size: 20,
+                        ),
                         onPressed: () => _confirmLogout(context, auth, shift),
                       ),
                     ],

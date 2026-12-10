@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/di/injection_container.dart';
@@ -12,7 +13,6 @@ import '../../../../core/services/stationary_detection_service.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_card.dart';
 import '../providers/distribution_hub_provider.dart';
-import '../../../driver/domain/entities/shift_record_entity.dart';
 import '../../../drivers/domain/entities/driver_entity.dart';
 import '../../../drivers/presentation/providers/driver_provider.dart';
 import '../../../drivers/presentation/providers/service_area_provider.dart';
@@ -70,27 +70,36 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     LatLng? origin;
     List<LatLng> waypoints = [];
 
-    if (driver != null) {
+    if (driver != null && _hasRecentShiftFix(driver)) {
       origin = LatLng(driver.currentLatitude, driver.currentLongitude);
       final activeOrders = orderProvider.getActiveOrdersForDriver(driver.id);
       if (activeOrders.isNotEmpty) {
-        currentKey = 'DRV_${driver.id}_${driver.currentLatitude.toStringAsFixed(3)},${driver.currentLongitude.toStringAsFixed(3)}_${activeOrders.length}';
-        waypoints = activeOrders.map((o) => LatLng(o.destinationLat, o.destinationLng)).toList();
+        currentKey =
+            'DRV_${driver.id}_${driver.currentLatitude.toStringAsFixed(3)},${driver.currentLongitude.toStringAsFixed(3)}_${activeOrders.map((o) => '${o.id}:${o.destinationLat},${o.destinationLng}').join('|')}';
+        waypoints = activeOrders
+            .map((o) => LatLng(o.destinationLat, o.destinationLng))
+            .toList();
       }
     } else if (order != null && order.assignedDriverId != null) {
-      final assignedDriver = driverProvider.getDriverById(order.assignedDriverId!);
-      if (assignedDriver != null) {
-        currentKey = 'ORD_${order.id}_${assignedDriver.currentLatitude.toStringAsFixed(3)},${assignedDriver.currentLongitude.toStringAsFixed(3)}';
-        origin = LatLng(assignedDriver.currentLatitude, assignedDriver.currentLongitude);
+      final assignedDriver = driverProvider.getDriverById(
+        order.assignedDriverId!,
+      );
+      if (assignedDriver != null && _hasRecentShiftFix(assignedDriver)) {
+        currentKey =
+            'ORD_${order.id}_${assignedDriver.currentLatitude.toStringAsFixed(3)},${assignedDriver.currentLongitude.toStringAsFixed(3)}_${order.destinationLat},${order.destinationLng}';
+        origin = LatLng(
+          assignedDriver.currentLatitude,
+          assignedDriver.currentLongitude,
+        );
         waypoints = [LatLng(order.destinationLat, order.destinationLng)];
       }
     }
 
     if (currentKey == null || origin == null || waypoints.isEmpty) {
+      _lastRoutedTargetKey = null;
       if (_liveRoutePoints.isNotEmpty) {
         setState(() {
           _liveRoutePoints = [];
-          _lastRoutedTargetKey = null;
         });
       }
       return;
@@ -104,13 +113,22 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
         origin: origin,
         waypoints: waypoints,
       );
-      if (mounted && (_selectedDriver?.id == driver?.id || _selectedOrder?.id == order?.id)) {
+      if (mounted &&
+          _lastRoutedTargetKey == currentKey &&
+          _selectedDriver?.id == driver?.id &&
+          _selectedOrder?.id == order?.id) {
         setState(() {
-          _liveRoutePoints = route.polylineCoordinates;
+          _liveRoutePoints = route.isRealRoad ? route.routeGeometry : [];
         });
       }
     } catch (_) {}
   }
+
+  bool _hasRecentShiftFix(DriverEntity d) =>
+      d.status == DriverStatus.onShift &&
+      DateTime.now().difference(d.lastLocationUpdate) <
+          const Duration(minutes: 3) &&
+      (d.currentLatitude != 0 || d.currentLongitude != 0);
 
   void _focusActiveDriver(List<DriverEntity> drivers) {
     DriverEntity? active;
@@ -126,7 +144,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تم الانتقال لموقع ${active.name} (${active.currentLatitude.toStringAsFixed(4)}, ${active.currentLongitude.toStringAsFixed(4)})'),
+            content: Text(
+              'تم الانتقال لموقع ${active.name} (${active.currentLatitude.toStringAsFixed(4)}, ${active.currentLongitude.toStringAsFixed(4)})',
+            ),
             duration: const Duration(seconds: 2),
             backgroundColor: AppColors.primary,
           ),
@@ -148,7 +168,22 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     final hub = hubProvider.hub;
     final activeAlerts = stationaryService.activeAlerts;
 
-    _updateLiveRoute(_selectedDriver, _selectedOrder, orderProvider, driverProvider);
+    final selectedDriver = _selectedDriver == null
+        ? null
+        : driverProvider.getDriverById(_selectedDriver!.id);
+    final selectedOrder = orders
+        .where((order) => order.id == _selectedOrder?.id)
+        .firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _updateLiveRoute(
+          selectedDriver,
+          selectedOrder,
+          orderProvider,
+          driverProvider,
+        );
+      }
+    });
 
     final markers = <Marker>[];
 
@@ -175,7 +210,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                   ),
                 ],
               ),
-              child: const Icon(Icons.warehouse_rounded, color: Colors.white, size: 26),
+              child: const Icon(
+                Icons.warehouse_rounded,
+                color: Colors.white,
+                size: 26,
+              ),
             ),
           ),
         ),
@@ -230,11 +269,16 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     // Build Driver Markers
     if (_showDrivers) {
       for (final driver in drivers) {
-        if (driver.currentLatitude == 0.0 && driver.currentLongitude == 0.0) continue;
+        if (driver.currentLatitude == 0.0 && driver.currentLongitude == 0.0) {
+          continue;
+        }
 
         final isSelected = _selectedDriver?.id == driver.id;
-        final hasStationaryAlert = activeAlerts.any((a) => a.driverId == driver.id);
-        final isOffline = driver.status != DriverStatus.onShift ||
+        final hasStationaryAlert = activeAlerts.any(
+          (a) => a.driverId == driver.id,
+        );
+        final isOffline =
+            driver.status != DriverStatus.onShift ||
             DateTime.now().difference(driver.lastLocationUpdate).inMinutes >= 3;
 
         markers.add(
@@ -259,18 +303,25 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     decoration: BoxDecoration(
                       color: hasStationaryAlert
                           ? AppColors.statusFailed
-                          : (isOffline ? const Color(0xFF64748B) : AppColors.primary),
+                          : (isOffline
+                                ? const Color(0xFF64748B)
+                                : AppColors.primary),
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: isSelected
                             ? Colors.amber
-                            : (hasStationaryAlert ? const Color(0xFFFEE2E2) : Colors.white),
+                            : (hasStationaryAlert
+                                  ? const Color(0xFFFEE2E2)
+                                  : Colors.white),
                         width: isSelected ? 3.5 : 2.5,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: (hasStationaryAlert ? AppColors.statusFailed : Colors.black)
-                              .withValues(alpha: 0.35),
+                          color:
+                              (hasStationaryAlert
+                                      ? AppColors.statusFailed
+                                      : Colors.black)
+                                  .withValues(alpha: 0.35),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -281,9 +332,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                         isOffline
                             ? Icons.location_off_rounded
                             : (driver.status == DriverStatus.onShift
-                                ? Icons.two_wheeler_rounded
-                                : Icons.person_outline_rounded),
-                        color: isOffline ? const Color(0xFFE2E8F0) : Colors.white,
+                                  ? Icons.two_wheeler_rounded
+                                  : Icons.person_outline_rounded),
+                        color: isOffline
+                            ? const Color(0xFFE2E8F0)
+                            : Colors.white,
                         size: 22,
                       ),
                     ),
@@ -339,12 +392,19 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                   Positioned(
                     bottom: 0,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
                       decoration: BoxDecoration(
-                        color: isOffline ? const Color(0xFF334155) : const Color(0xFF0F172A),
+                        color: isOffline
+                            ? const Color(0xFF334155)
+                            : const Color(0xFF0F172A),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: isOffline ? const Color(0xFF94A3B8) : const Color(0xFF38BDF8),
+                          color: isOffline
+                              ? const Color(0xFF94A3B8)
+                              : const Color(0xFF38BDF8),
                           width: 0.6,
                         ),
                         boxShadow: [
@@ -381,7 +441,10 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
         if (!area.isActive) continue;
         final areaColor = Color(area.colorValue);
 
-        if (area.isCircle && area.centerLatitude != null && area.centerLongitude != null && area.radiusMeters != null) {
+        if (area.isCircle &&
+            area.centerLatitude != null &&
+            area.centerLongitude != null &&
+            area.radiusMeters != null) {
           circleMarkers.add(
             CircleMarker(
               point: LatLng(area.centerLatitude!, area.centerLongitude!),
@@ -431,7 +494,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
         );
 
         // Marker for each polygon vertex
-        for (int i = 0; i < serviceAreaProvider.drawingPolygonPoints.length; i++) {
+        for (
+          int i = 0;
+          i < serviceAreaProvider.drawingPolygonPoints.length;
+          i++
+        ) {
           final pt = serviceAreaProvider.drawingPolygonPoints[i];
           markers.add(
             Marker(
@@ -447,7 +514,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 child: Center(
                   child: Text(
                     '${i + 1}',
-                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -474,9 +545,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
               ),
               onTap: (tapPosition, point) {
                 if (serviceAreaProvider.isDrawing) {
-                  if (serviceAreaProvider.drawingMode == AreaDrawingMode.circle) {
+                  if (serviceAreaProvider.drawingMode ==
+                      AreaDrawingMode.circle) {
                     serviceAreaProvider.setDrawingCenter(point);
-                  } else if (serviceAreaProvider.drawingMode == AreaDrawingMode.polygon) {
+                  } else if (serviceAreaProvider.drawingMode ==
+                      AreaDrawingMode.polygon) {
                     serviceAreaProvider.addPolygonPoint(point);
                   }
                   return;
@@ -498,7 +571,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 minZoom: 3.0,
                 maxZoom: 18.5,
                 errorTileCallback: (tile, error, stackTrace) {
-                  debugPrint('Admin map tile load error: $error at ${tile.coordinates}');
+                  debugPrint(
+                    'Admin map tile load error: $error at ${tile.coordinates}',
+                  );
                 },
               ),
               if (circleMarkers.isNotEmpty) CircleLayer(circles: circleMarkers),
@@ -520,6 +595,23 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
           ),
 
           // Top Floating Filter Bar (or Drawing Action Bar)
+          if (driverProvider.liveFeedError != null)
+            Positioned(
+              top: 60,
+              left: 12,
+              right: 12,
+              child: Material(
+                borderRadius: BorderRadius.circular(8),
+                color: AppColors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    driverProvider.liveFeedError!,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
           if (serviceAreaProvider.isDrawing)
             Positioned(
               top: 12,
@@ -546,7 +638,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     _buildQuickJumpPill(
                       label: 'المركز الرئيسي',
                       icon: Icons.warehouse_rounded,
-                      isActive: hub != null && _currentCenter == LatLng(hub.latitude, hub.longitude),
+                      isActive:
+                          hub != null &&
+                          _currentCenter == LatLng(hub.latitude, hub.longitude),
                       onTap: () {
                         if (hub != null) {
                           _moveTo(LatLng(hub.latitude, hub.longitude), 13.5);
@@ -580,7 +674,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     // Toggles
                     FilterChip(
                       avatar: const Icon(Icons.two_wheeler_rounded, size: 16),
-                      label: Text('السائقون (${drivers.where((d) => !d.isInactive).length})'),
+                      label: Text(
+                        'السائقون (${drivers.where((d) => !d.isInactive).length})',
+                      ),
                       selected: _showDrivers,
                       onSelected: (val) => setState(() => _showDrivers = val),
                       backgroundColor: AppColors.surface,
@@ -598,9 +694,12 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     const SizedBox(width: 8),
                     FilterChip(
                       avatar: const Icon(Icons.layers_rounded, size: 16),
-                      label: Text('النطاقات (${serviceAreaProvider.serviceAreas.where((a) => a.isActive).length})'),
+                      label: Text(
+                        'النطاقات (${serviceAreaProvider.serviceAreas.where((a) => a.isActive).length})',
+                      ),
                       selected: _showServiceAreas,
-                      onSelected: (val) => setState(() => _showServiceAreas = val),
+                      onSelected: (val) =>
+                          setState(() => _showServiceAreas = val),
                       backgroundColor: AppColors.surface,
                       selectedColor: AppColors.primarySoft,
                     ),
@@ -612,8 +711,16 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                         padding: const EdgeInsets.all(6),
                         minimumSize: const Size(32, 32),
                       ),
-                      icon: const Icon(Icons.add_location_alt_rounded, size: 18, color: AppColors.primary),
-                      onPressed: () => _openAddServiceAreaDialog(context, driverProvider, serviceAreaProvider),
+                      icon: const Icon(
+                        Icons.add_location_alt_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                      onPressed: () => _openAddServiceAreaDialog(
+                        context,
+                        driverProvider,
+                        serviceAreaProvider,
+                      ),
                     ),
                   ],
                 ),
@@ -633,7 +740,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
               left: 16,
               right: 16,
               bottom: 20,
-              child: _buildDriverPreviewCard(_selectedDriver!, orderProvider, stationaryService),
+              child: _buildDriverPreviewCard(
+                _selectedDriver!,
+                orderProvider,
+                stationaryService,
+              ),
             ),
         ],
       ),
@@ -654,12 +765,19 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.edit_location_alt_rounded, color: AppColors.primary, size: 20),
+              const Icon(
+                Icons.edit_location_alt_rounded,
+                color: AppColors.primary,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Drawing "${provider.drawingAreaName}" (${provider.drawingMode == AreaDrawingMode.circle ? 'Circle Zone' : 'Polygon Zone'})',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -677,7 +795,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 const Text('Radius: ', style: TextStyle(fontSize: 12)),
                 Text(
                   '${(provider.drawingRadiusMeters / 1000).toStringAsFixed(1)} km',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
                 ),
                 Expanded(
                   child: Slider(
@@ -697,7 +819,10 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
           ] else ...[
             Text(
               'Vertices added: ${provider.drawingPolygonPoints.length} (minimum 3 required)',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 6),
             Row(
@@ -708,7 +833,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     onPressed: provider.removeLastPolygonPoint,
                     icon: const Icon(Icons.undo_rounded, size: 16),
                     label: const Text('Undo Last'),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
               ],
             ),
@@ -743,7 +870,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     } else {
                       messenger.showSnackBar(
                         SnackBar(
-                          content: Text(provider.errorMessage ?? 'Could not save area. Ensure at least 3 points exist.'),
+                          content: Text(
+                            provider.errorMessage ?? 'Could not save area. Ensure at least 3 points exist.',
+                          ),
                           backgroundColor: AppColors.error,
                         ),
                       );
@@ -766,13 +895,19 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     final activeDrivers = driverProvider.activeDrivers;
     if (activeDrivers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No active drivers available to assign a service area to.')),
+        const SnackBar(
+          content: Text(
+            'No active drivers available to assign a service area to.',
+          ),
+        ),
       );
       return;
     }
 
     String selectedDriverId = activeDrivers.first.id;
-    final nameCtrl = TextEditingController(text: '${activeDrivers.first.name} Sector');
+    final nameCtrl = TextEditingController(
+      text: '${activeDrivers.first.name} Sector',
+    );
     AreaDrawingMode mode = AreaDrawingMode.circle;
 
     showDialog(
@@ -786,12 +921,20 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Assign to Driver:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Assign to Driver:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     value: selectedDriverId,
                     isExpanded: true,
-                    decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                    decoration: const InputDecoration(
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
                     items: activeDrivers.map((d) {
                       return DropdownMenuItem(
                         value: d.id,
@@ -802,21 +945,31 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                       if (val != null) {
                         setDialogState(() {
                           selectedDriverId = val;
-                          final d = activeDrivers.firstWhere((x) => x.id == val);
+                          final d = activeDrivers.firstWhere(
+                            (x) => x.id == val,
+                          );
                           nameCtrl.text = '${d.name} Zone';
                         });
                       }
                     },
                   ),
                   const SizedBox(height: 14),
-                  const Text('Service Area Name:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Service Area Name:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: nameCtrl,
-                    decoration: const InputDecoration(hintText: 'e.g., Dokki & Mohandessin'),
+                    decoration: const InputDecoration(
+                      hintText: 'e.g., Dokki & Mohandessin',
+                    ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Area Shape Geometry:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Area Shape Geometry:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -825,7 +978,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                           avatar: const Icon(Icons.circle_outlined, size: 16),
                           label: const Text('Circle (Radius)'),
                           selected: mode == AreaDrawingMode.circle,
-                          onSelected: (val) => setDialogState(() => mode = AreaDrawingMode.circle),
+                          onSelected: (val) => setDialogState(
+                            () => mode = AreaDrawingMode.circle,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -834,7 +989,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                           avatar: const Icon(Icons.polyline_rounded, size: 16),
                           label: const Text('Custom Polygon'),
                           selected: mode == AreaDrawingMode.polygon,
-                          onSelected: (val) => setDialogState(() => mode = AreaDrawingMode.polygon),
+                          onSelected: (val) => setDialogState(
+                            () => mode = AreaDrawingMode.polygon,
+                          ),
                         ),
                       ),
                     ],
@@ -875,7 +1032,10 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     );
   }
 
-  void _showHubBottomSheet(BuildContext context, DistributionHubProvider hubProvider) {
+  void _showHubBottomSheet(
+    BuildContext context,
+    DistributionHubProvider hubProvider,
+  ) {
     final hub = hubProvider.hub;
     if (hub == null) return;
 
@@ -911,7 +1071,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     color: const Color(0xFFFEF3C7),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.warehouse_rounded, color: Color(0xFFD97706), size: 28),
+                  child: const Icon(
+                    Icons.warehouse_rounded,
+                    color: Color(0xFFD97706),
+                    size: 28,
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -933,7 +1097,10 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 const Text('Default Package Handling Time:'),
                 Text(
                   '${hub.defaultPickupHandlingMinutes} mins',
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
                 ),
               ],
             ),
@@ -1009,7 +1176,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: isActive ? Colors.white : AppColors.primary),
+            Icon(
+              icon,
+              size: 14,
+              color: isActive ? Colors.white : AppColors.primary,
+            ),
             const SizedBox(width: 6),
             Text(
               label,
@@ -1043,12 +1214,18 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                       color: AppColors.primarySoft,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.pin_drop_rounded, size: 18, color: AppColors.primary),
+                    child: const Icon(
+                      Icons.pin_drop_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     order.trackingNumber,
-                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700),
+                    style: AppTypography.titleSmall.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ],
               ),
@@ -1092,7 +1269,8 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (context) => OrderDetailScreen(orderId: order.id),
+                        builder: (context) =>
+                            OrderDetailScreen(orderId: order.id),
                       ),
                     );
                   },
@@ -1115,7 +1293,8 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
     final activeAlert = stationaryService.activeAlerts
         .where((a) => a.driverId == driver.id)
         .firstOrNull;
-    final isOffline = driver.status != DriverStatus.onShift ||
+    final isOffline =
+        driver.status != DriverStatus.onShift ||
         DateTime.now().difference(driver.lastLocationUpdate).inMinutes >= 3;
 
     return CustomCard(
@@ -1135,7 +1314,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 20),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: Color(0xFFDC2626),
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1148,9 +1331,15 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => stationaryService.dismissAlert(activeAlert.id),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                    child: const Text('Dismiss', style: TextStyle(fontSize: 11)),
+                    onPressed: () =>
+                        stationaryService.dismissAlert(activeAlert.id),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text(
+                      'Dismiss',
+                      style: TextStyle(fontSize: 11),
+                    ),
                   ),
                 ],
               ),
@@ -1166,7 +1355,11 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.wifi_off_rounded, color: Color(0xFF64748B), size: 18),
+                  const Icon(
+                    Icons.wifi_off_rounded,
+                    color: Color(0xFF64748B),
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1189,10 +1382,16 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 children: [
                   CircleAvatar(
                     radius: 18,
-                    backgroundColor: isOffline ? const Color(0xFFE2E8F0) : AppColors.primarySoft,
+                    backgroundColor: isOffline
+                        ? const Color(0xFFE2E8F0)
+                        : AppColors.primarySoft,
                     child: Icon(
-                      isOffline ? Icons.location_off_rounded : Icons.two_wheeler_rounded,
-                      color: isOffline ? const Color(0xFF64748B) : AppColors.primary,
+                      isOffline
+                          ? Icons.location_off_rounded
+                          : Icons.two_wheeler_rounded,
+                      color: isOffline
+                          ? const Color(0xFF64748B)
+                          : AppColors.primary,
                       size: 18,
                     ),
                   ),
@@ -1202,7 +1401,10 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                     children: [
                       Text(
                         driver.name,
-                        style: AppTypography.titleSmall.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                        style: AppTypography.titleSmall.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       Text(
                         '${driver.vehicleType} • ${driver.licensePlate}',
@@ -1215,19 +1417,27 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isOffline ? const Color(0xFFF1F5F9) : const Color(0xFFD1FAE5),
+                  color: isOffline
+                      ? const Color(0xFFF1F5F9)
+                      : const Color(0xFFD1FAE5),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: isOffline ? const Color(0xFFCBD5E1) : const Color(0xFFA7F3D0),
+                    color: isOffline
+                        ? const Color(0xFFCBD5E1)
+                        : const Color(0xFFA7F3D0),
                   ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isOffline ? Icons.wifi_off_rounded : Icons.sensors_rounded,
+                      isOffline
+                          ? Icons.wifi_off_rounded
+                          : Icons.sensors_rounded,
                       size: 13,
-                      color: isOffline ? const Color(0xFF64748B) : const Color(0xFF047857),
+                      color: isOffline
+                          ? const Color(0xFF64748B)
+                          : const Color(0xFF047857),
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -1248,7 +1458,9 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
           const SizedBox(height: 10),
           Text(
             'Assigned Zone: ${driver.assignedZone} • Active Deliveries: ${activeOrders.length} / ${driver.maxConcurrentOrders}',
-            style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+            style: AppTypography.bodySmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -1273,7 +1485,8 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
                 text: 'Call',
                 icon: Icons.phone_rounded,
                 height: 38,
-                onPressed: () => NavigationService.callPhoneNumber(driver.phone),
+                onPressed: () =>
+                    NavigationService.callPhoneNumber(driver.phone),
                 variant: ButtonVariant.outline,
               ),
             ],
@@ -1285,23 +1498,24 @@ class _AdminMapScreenState extends State<AdminMapScreen> {
             height: 38,
             onPressed: () {
               final shiftService = sl<ShiftHistoryService>();
-              final shifts = shiftService.records.where((s) => s.driverId == driver.id).toList();
-              final shift = shifts.isNotEmpty
-                  ? shifts.last
-                  : ShiftRecordEntity(
-                      id: 'SHIFT-${driver.id}-GEN',
-                      driverId: driver.id,
-                      driverName: driver.name,
-                      shiftDate: DateTime.now(),
-                      startTime: DateTime.now().subtract(const Duration(hours: 4)),
-                      routePoints: [
-                        LatLng(driver.currentLatitude, driver.currentLongitude),
-                        ...activeOrders.map((o) => LatLng(o.destinationLat, o.destinationLng)),
-                      ],
-                      distanceKm: activeOrders.length * 3.5,
-                      completedOrdersCount: activeOrders.length,
-                    );
-              DriverShiftRouteModal.show(context, shift: shift, orders: activeOrders);
+              final shifts = shiftService.records
+                  .where((s) => s.driverId == driver.id)
+                  .toList();
+              if (shifts.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('لا يوجد سجل GPS للشيفت على هذا الجهاز.'),
+                  ),
+                );
+                return;
+              }
+              shifts.sort((a, b) => b.startTime.compareTo(a.startTime));
+              final shift = shifts.first;
+              DriverShiftRouteModal.show(
+                context,
+                shift: shift,
+                orders: activeOrders,
+              );
             },
             variant: ButtonVariant.secondary,
           ),

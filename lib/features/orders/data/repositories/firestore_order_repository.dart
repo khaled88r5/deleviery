@@ -1,31 +1,31 @@
 import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_result.dart';
 import '../../domain/entities/order_entity.dart';
 import '../../domain/repositories/order_repository.dart';
-import '../datasources/mock_orders_data.dart';
 import '../models/order_model.dart';
 
 class FirestoreOrderRepository implements OrderRepository {
   final FirebaseFirestore? _customFirestore;
   final _ordersStreamCtrl = StreamController<List<OrderEntity>>.broadcast();
   List<OrderModel> _cachedOrders = [];
-  bool _isSeeding = false;
   bool _isInitialized = false;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _snapshotSub;
 
-  FirebaseFirestore get _firestore => _customFirestore ?? FirebaseFirestore.instance;
+  FirebaseFirestore get _firestore =>
+      _customFirestore ?? FirebaseFirestore.instance;
   bool get _hasFirebase => Firebase.apps.isNotEmpty;
 
   FirestoreOrderRepository({FirebaseFirestore? firestore})
-      : _customFirestore = firestore {
+    : _customFirestore = firestore {
     if (_hasFirebase) {
       _initFirestoreListener();
     } else {
-      _cachedOrders = MockOrdersData.getInitialOrders();
       _isInitialized = true;
     }
   }
@@ -35,64 +35,39 @@ class FirestoreOrderRepository implements OrderRepository {
 
   void _initFirestoreListener() {
     try {
-      _snapshotSub = _firestore.collection('orders').snapshots().listen(
-        (snapshot) {
-          final list = <OrderModel>[];
-          for (final doc in snapshot.docs) {
-            try {
-              final data = doc.data();
-              // Check that this is a valid order document and not an empty placeholder
-              if (data.containsKey('customer_name') && data.containsKey('status')) {
-                final json = Map<String, dynamic>.from(data);
-                json['id'] = doc.id;
-                list.add(OrderModel.fromJson(json));
+      _snapshotSub = _firestore
+          .collection('orders')
+          .snapshots()
+          .listen(
+            (snapshot) {
+              final list = <OrderModel>[];
+              for (final doc in snapshot.docs) {
+                try {
+                  final data = doc.data();
+                  // Check that this is a valid order document and not an empty placeholder
+                  if (data.containsKey('customer_name') &&
+                      data.containsKey('status')) {
+                    final json = Map<String, dynamic>.from(data);
+                    json['id'] = doc.id;
+                    list.add(OrderModel.fromJson(json));
+                  }
+                } catch (e) {
+                  debugPrint('⚠️ Error parsing order doc ${doc.id}: $e');
+                }
               }
-            } catch (e) {
-              debugPrint('⚠️ Error parsing order doc ${doc.id}: $e');
-            }
-          }
 
-          if (list.isEmpty && !_isSeeding && !_isInitialized) {
-            _seedInitialOrders();
-          } else {
-            _cachedOrders = list;
-            _isInitialized = true;
-            _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-          }
-        },
-        onError: (error) {
-          debugPrint('⚠️ Firestore orders stream error: $error');
-        },
-      );
+              if (!snapshot.metadata.isFromCache || list.isNotEmpty) {
+                _cachedOrders = list;
+                _isInitialized = true;
+                _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
+              }
+            },
+            onError: (error) {
+              debugPrint('⚠️ Firestore orders stream error: $error');
+            },
+          );
     } catch (e) {
       debugPrint('⚠️ Failed to initialize Firestore orders listener: $e');
-    }
-  }
-
-  Future<void> _seedInitialOrders() async {
-    if (_isSeeding) return;
-    _isSeeding = true;
-    try {
-      debugPrint('🌱 Seeding initial orders to Cloud Firestore collection "orders"...');
-      final initialOrders = MockOrdersData.getInitialOrders();
-      final batch = _firestore.batch();
-      for (final order in initialOrders) {
-        final docRef = _firestore.collection('orders').doc(order.id);
-        batch.set(docRef, order.toJson());
-      }
-      await batch.commit();
-      _cachedOrders = initialOrders;
-      _isInitialized = true;
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      debugPrint('✅ Successfully seeded ${initialOrders.length} orders into Cloud Firestore!');
-    } catch (e) {
-      debugPrint('⚠️ Firestore auto-seeding note: $e');
-      if (_cachedOrders.isEmpty) {
-        _cachedOrders = MockOrdersData.getInitialOrders();
-        _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      }
-    } finally {
-      _isSeeding = false;
     }
   }
 
@@ -116,19 +91,15 @@ class FirestoreOrderRepository implements OrderRepository {
         } catch (_) {}
       }
 
-      if (list.isEmpty) {
-        await _seedInitialOrders();
-        return Success(List<OrderEntity>.from(_cachedOrders));
-      }
-
       _cachedOrders = list;
       return Success(List<OrderEntity>.from(_cachedOrders));
     } catch (e) {
-      debugPrint('⚠️ Firestore getOrders error: $e. Falling back to cached orders.');
-      if (_cachedOrders.isEmpty) {
-        _cachedOrders = MockOrdersData.getInitialOrders();
+      if (_isInitialized && _cachedOrders.isNotEmpty) {
+        return Success(List<OrderEntity>.from(_cachedOrders));
       }
-      return Success(List<OrderEntity>.from(_cachedOrders));
+      return const FailureResult(
+        ServerFailure('تعذر تحميل البيانات. تحقق من الاتصال والصلاحيات.'),
+      );
     }
   }
 
@@ -153,11 +124,15 @@ class FirestoreOrderRepository implements OrderRepository {
   }
 
   @override
-  Future<ApiResult<List<OrderEntity>>> getOrdersByDriverId(String driverId) async {
+  Future<ApiResult<List<OrderEntity>>> getOrdersByDriverId(
+    String driverId,
+  ) async {
     final all = await getOrders();
     return all.fold(
       onSuccess: (list) {
-        final filtered = list.where((o) => o.assignedDriverId == driverId).toList();
+        final filtered = list
+            .where((o) => o.assignedDriverId == driverId)
+            .toList();
         return Success(filtered);
       },
       onError: (f) => FailureResult(f),
@@ -175,33 +150,96 @@ class FirestoreOrderRepository implements OrderRepository {
       return Success(order);
     } catch (e) {
       debugPrint('⚠️ Firestore createOrder error: $e');
-      _cachedOrders.insert(0, order);
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      return Success(order);
+      return const FailureResult(
+        ServerFailure("تعذر حفظ التغيير. تحقق من الاتصال والصلاحيات."),
+      );
     }
   }
 
   @override
   Future<ApiResult<OrderEntity>> updateOrder(OrderModel order) async {
+    final all = order.toJson();
+    return _updateExisting(order.id, {
+      for (final key in const [
+        'customer_name',
+        'customer_phone',
+        'delivery_address',
+        'destination_lat',
+        'destination_lng',
+        'cod_amount',
+        'delivery_notes',
+        'zone',
+        'updated_at',
+      ])
+        key: all[key],
+    });
+  }
+
+  Future<ApiResult<OrderEntity>> _updateExisting(
+    String id,
+    Map<String, dynamic> changes, {
+    OrderStatus? next,
+    bool assigning = false,
+  }) async {
     try {
-      await _firestore.collection('orders').doc(order.id).set(
-        order.toJson(),
-        SetOptions(merge: true),
-      );
-      final index = _cachedOrders.indexWhere((o) => o.id == order.id);
-      if (index != -1) {
-        _cachedOrders[index] = order;
-      } else {
-        _cachedOrders.add(order);
-      }
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      return Success(order);
+      final ref = _firestore.collection('orders').doc(id);
+      return await _firestore.runTransaction<ApiResult<OrderEntity>>((
+        tx,
+      ) async {
+        final snapshot = await tx.get(ref);
+        final data = snapshot.data();
+        if (data == null) {
+          return const FailureResult(NotFoundFailure('الطلب غير موجود.'));
+        }
+        final current = OrderModel.fromJson({...data, 'id': id});
+        if (assigning &&
+            current.status != OrderStatus.pending &&
+            current.status != OrderStatus.assigned) {
+          return const FailureResult(
+            ValidationFailure('لا يمكن إسناد الطلب بعد بدء التوصيل.'),
+          );
+        }
+        if (next != null) {
+          final previous = current.status;
+          if (previous == next) {
+            return Success(current);
+          }
+          if (previous == OrderStatus.delivered ||
+              previous == OrderStatus.failed ||
+              (next == OrderStatus.pickedUp &&
+                  previous != OrderStatus.assigned) ||
+              (next == OrderStatus.delivered &&
+                  previous != OrderStatus.pickedUp) ||
+              (next == OrderStatus.failed &&
+                  previous != OrderStatus.assigned &&
+                  previous != OrderStatus.pickedUp)) {
+            return const FailureResult(
+              ValidationFailure('حالة الطلب اتغيرت. حدّث الطلب وحاول تاني.'),
+            );
+          }
+        }
+        final result = OrderModel.fromJson({...data, ...changes, 'id': id});
+        if (next == OrderStatus.delivered && current.assignedDriverId != null) {
+          final driver = _firestore
+              .collection('drivers')
+              .doc(current.assignedDriverId);
+          final driverSnapshot = await tx.get(driver);
+          if (!driverSnapshot.exists) {
+            return const FailureResult(
+              NotFoundFailure('السائق المسند إليه الطلب غير موجود.'),
+            );
+          }
+          tx.update(driver, {
+            'total_deliveries_completed': FieldValue.increment(1),
+          });
+        }
+        tx.update(ref, changes);
+        return Success(result);
+      });
     } catch (e) {
-      debugPrint('⚠️ Firestore updateOrder error: $e');
-      final index = _cachedOrders.indexWhere((o) => o.id == order.id);
-      if (index != -1) _cachedOrders[index] = order;
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      return Success(order);
+      return const FailureResult(
+        ServerFailure('تعذر حفظ التغيير. تحقق من الاتصال والصلاحيات.'),
+      );
     }
   }
 
@@ -220,7 +258,9 @@ class FirestoreOrderRepository implements OrderRepository {
       'updated_at': now.toIso8601String(),
     };
     if (failureReason != null) updateData['failure_reason'] = failureReason;
-    if (paymentMethod != null) updateData['payment_method'] = paymentMethod.name;
+    if (paymentMethod != null) {
+      updateData['payment_method'] = paymentMethod.name;
+    }
     if (podReceiptUrl != null) updateData['pod_receipt_url'] = podReceiptUrl;
     if (driverNotes != null) updateData['driver_notes'] = driverNotes;
     if (status == OrderStatus.delivered) {
@@ -229,35 +269,7 @@ class FirestoreOrderRepository implements OrderRepository {
       updateData['picked_up_at'] = now.toIso8601String();
     }
 
-    try {
-      await _firestore.collection('orders').doc(orderId).set(
-        updateData,
-        SetOptions(merge: true),
-      );
-    } catch (e) {
-      debugPrint('⚠️ Firestore updateOrderStatus error: $e');
-    }
-
-    // Apply to local cache
-    final index = _cachedOrders.indexWhere((o) => o.id == orderId);
-    if (index != -1) {
-      final existing = _cachedOrders[index];
-      final updated = existing.copyWith(
-        status: status,
-        updatedAt: now,
-        failureReason: failureReason ?? existing.failureReason,
-        paymentMethod: paymentMethod ?? existing.paymentMethod,
-        podReceiptUrl: podReceiptUrl ?? existing.podReceiptUrl,
-        driverNotes: driverNotes ?? existing.driverNotes,
-        deliveredAt: status == OrderStatus.delivered ? now : existing.deliveredAt,
-        pickedUpAt: status == OrderStatus.pickedUp ? now : existing.pickedUpAt,
-      );
-      _cachedOrders[index] = updated;
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      return Success(updated);
-    }
-
-    return const FailureResult(NotFoundFailure('الطلب غير موجود لتحديث حالته'));
+    return _updateExisting(orderId, updateData, next: status);
   }
 
   @override
@@ -275,31 +287,7 @@ class FirestoreOrderRepository implements OrderRepository {
       'updated_at': now.toIso8601String(),
     };
 
-    try {
-      await _firestore.collection('orders').doc(orderId).set(
-        updateData,
-        SetOptions(merge: true),
-      );
-    } catch (e) {
-      debugPrint('⚠️ Firestore assignOrder error: $e');
-    }
-
-    final index = _cachedOrders.indexWhere((o) => o.id == orderId);
-    if (index != -1) {
-      final existing = _cachedOrders[index];
-      final updated = existing.copyWith(
-        assignedDriverId: driverId,
-        assignedDriverName: driverName,
-        status: OrderStatus.assigned,
-        assignedAt: now,
-        updatedAt: now,
-      );
-      _cachedOrders[index] = updated;
-      _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-      return Success(updated);
-    }
-
-    return const FailureResult(NotFoundFailure('الطلب غير موجود للإسناد'));
+    return _updateExisting(orderId, updateData, assigning: true);
   }
 
   @override
@@ -312,7 +300,8 @@ class FirestoreOrderRepository implements OrderRepository {
     try {
       final batch = _firestore.batch();
       for (final order in _cachedOrders) {
-        if (order.assignedDriverId == fromDriverId && order.status != OrderStatus.delivered) {
+        if (order.assignedDriverId == fromDriverId &&
+            order.status != OrderStatus.delivered) {
           final ref = _firestore.collection('orders').doc(order.id);
           batch.update(ref, {
             'assigned_driver_id': toDriverId,
@@ -324,19 +313,10 @@ class FirestoreOrderRepository implements OrderRepository {
       await batch.commit();
     } catch (e) {
       debugPrint('⚠️ Firestore reassignAllOrders error: $e');
+      return const FailureResult(
+        ServerFailure("تعذر حفظ التغيير. تحقق من الاتصال والصلاحيات."),
+      );
     }
-
-    for (int i = 0; i < _cachedOrders.length; i++) {
-      if (_cachedOrders[i].assignedDriverId == fromDriverId &&
-          _cachedOrders[i].status != OrderStatus.delivered) {
-        _cachedOrders[i] = _cachedOrders[i].copyWith(
-          assignedDriverId: toDriverId,
-          assignedDriverName: toDriverName,
-          updatedAt: now,
-        );
-      }
-    }
-    _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
     return const Success(null);
   }
 
@@ -346,36 +326,40 @@ class FirestoreOrderRepository implements OrderRepository {
   ) async {
     final now = DateTime.now();
     try {
-      final batch = _firestore.batch();
-      assignments.forEach((orderId, driver) {
-        final ref = _firestore.collection('orders').doc(orderId);
-        batch.set(ref, {
-          'assigned_driver_id': driver.driverId,
-          'assigned_driver_name': driver.driverName,
-          'status': OrderStatus.assigned.name,
-          'assigned_at': now.toIso8601String(),
-          'updated_at': now.toIso8601String(),
-        }, SetOptions(merge: true));
+      return await _firestore.runTransaction<ApiResult<void>>((tx) async {
+        final changes =
+            <DocumentReference<Map<String, dynamic>>, Map<String, dynamic>>{};
+        for (final entry in assignments.entries) {
+          final ref = _firestore.collection('orders').doc(entry.key);
+          final snapshot = await tx.get(ref);
+          final status = snapshot.data()?['status'];
+          if (status != OrderStatus.pending.name &&
+              status != OrderStatus.assigned.name) {
+            return const FailureResult(
+              ValidationFailure(
+                'أحد الطلبات غير موجود أو بدأ توصيله. حدّث الطلبات وحاول من جديد.',
+              ),
+            );
+          }
+          changes[ref] = {
+            'assigned_driver_id': entry.value.driverId,
+            'assigned_driver_name': entry.value.driverName,
+            'status': OrderStatus.assigned.name,
+            'assigned_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          };
+        }
+        for (final entry in changes.entries) {
+          tx.update(entry.key, entry.value);
+        }
+        return const Success(null);
       });
-      await batch.commit();
     } catch (e) {
       debugPrint('⚠️ Firestore batchAssignOrders error: $e');
+      return const FailureResult(
+        ServerFailure("تعذر حفظ التغيير. تحقق من الاتصال والصلاحيات."),
+      );
     }
-
-    assignments.forEach((orderId, driver) {
-      final idx = _cachedOrders.indexWhere((o) => o.id == orderId);
-      if (idx != -1) {
-        _cachedOrders[idx] = _cachedOrders[idx].copyWith(
-          assignedDriverId: driver.driverId,
-          assignedDriverName: driver.driverName,
-          status: OrderStatus.assigned,
-          assignedAt: now,
-          updatedAt: now,
-        );
-      }
-    });
-    _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
-    return const Success(null);
   }
 
   @override
@@ -387,23 +371,18 @@ class FirestoreOrderRepository implements OrderRepository {
       final batch = _firestore.batch();
       for (int i = 0; i < orderedOrderIds.length; i++) {
         final ref = _firestore.collection('orders').doc(orderedOrderIds[i]);
-        batch.set(ref, {
+        batch.update(ref, {
           'delivery_sequence': i + 1,
           'updated_at': DateTime.now().toIso8601String(),
-        }, SetOptions(merge: true));
+        });
       }
       await batch.commit();
     } catch (e) {
       debugPrint('⚠️ Firestore reorderDriverOrders error: $e');
+      return const FailureResult(
+        ServerFailure("تعذر حفظ التغيير. تحقق من الاتصال والصلاحيات."),
+      );
     }
-
-    for (int i = 0; i < orderedOrderIds.length; i++) {
-      final idx = _cachedOrders.indexWhere((o) => o.id == orderedOrderIds[i]);
-      if (idx != -1) {
-        _cachedOrders[idx] = _cachedOrders[idx].copyWith(deliverySequence: i + 1);
-      }
-    }
-    _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));
     return const Success(null);
   }
 
@@ -413,6 +392,9 @@ class FirestoreOrderRepository implements OrderRepository {
       await _firestore.collection('orders').doc(id).delete();
     } catch (e) {
       debugPrint('⚠️ Firestore deleteOrder error: $e');
+      return const FailureResult(
+        ServerFailure('تعذر حذف الطلب. تحقق من الاتصال والصلاحيات.'),
+      );
     }
     _cachedOrders.removeWhere((o) => o.id == id);
     _ordersStreamCtrl.add(List<OrderEntity>.from(_cachedOrders));

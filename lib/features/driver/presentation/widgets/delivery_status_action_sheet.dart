@@ -1,8 +1,10 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/di/injection_container.dart';
@@ -14,14 +16,15 @@ import '../providers/driver_shift_provider.dart';
 
 class DeliveryStatusActionSheet extends StatefulWidget {
   final OrderEntity order;
-  final Future<void> Function() onMarkPickedUp;
-  final Future<void> Function() onMarkDelivered;
-  final Future<void> Function(String reason) onMarkFailed;
-  final Future<void> Function({
+  final Future<bool> Function() onMarkPickedUp;
+  final Future<bool> Function() onMarkDelivered;
+  final Future<bool> Function(String reason) onMarkFailed;
+  final Future<bool> Function({
     required PaymentMethod paymentMethod,
     String? podReceiptUrl,
     String? driverNotes,
-  })? onMarkDeliveredWithPod;
+  })?
+  onMarkDeliveredWithPod;
 
   const DeliveryStatusActionSheet({
     super.key,
@@ -35,14 +38,15 @@ class DeliveryStatusActionSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required OrderEntity order,
-    required Future<void> Function() onMarkPickedUp,
-    required Future<void> Function() onMarkDelivered,
-    required Future<void> Function(String reason) onMarkFailed,
-    Future<void> Function({
+    required Future<bool> Function() onMarkPickedUp,
+    required Future<bool> Function() onMarkDelivered,
+    required Future<bool> Function(String reason) onMarkFailed,
+    Future<bool> Function({
       required PaymentMethod paymentMethod,
       String? podReceiptUrl,
       String? driverNotes,
-    })? onMarkDeliveredWithPod,
+    })?
+    onMarkDeliveredWithPod,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -59,7 +63,8 @@ class DeliveryStatusActionSheet extends StatefulWidget {
   }
 
   @override
-  State<DeliveryStatusActionSheet> createState() => _DeliveryStatusActionSheetState();
+  State<DeliveryStatusActionSheet> createState() =>
+      _DeliveryStatusActionSheetState();
 }
 
 class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
@@ -139,12 +144,17 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
   void _showImageSourceOptions() {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       builder: (ctx) => SafeArea(
         child: Wrap(
           children: [
             ListTile(
-              leading: const Icon(Icons.camera_alt_rounded, color: AppColors.primary),
+              leading: const Icon(
+                Icons.camera_alt_rounded,
+                color: AppColors.primary,
+              ),
               title: const Text('التقاط صورة بالكاميرا الآن'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -152,7 +162,10 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_rounded, color: AppColors.primary),
+              leading: const Icon(
+                Icons.photo_library_rounded,
+                color: AppColors.primary,
+              ),
               title: const Text('اختيار لقطة شاشة من المعرض'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -171,25 +184,30 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
     setState(() => _isLoading = true);
 
     try {
-      if (widget.onMarkDeliveredWithPod != null) {
-        await widget.onMarkDeliveredWithPod!(
-          paymentMethod: _selectedMethod,
-          podReceiptUrl: _receiptImagePath,
-          driverNotes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-        );
-      } else {
-        await shift.markOrderDelivered(
-          widget.order.id,
-          paymentMethod: _selectedMethod,
-          podReceiptUrl: _receiptImagePath,
-          driverNotes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-        );
-      }
+      final ok =
+          await (widget.onMarkDeliveredWithPod?.call(
+                paymentMethod: _selectedMethod,
+                podReceiptUrl: _receiptImagePath,
+                driverNotes: _notesCtrl.text.trim().isEmpty
+                    ? null
+                    : _notesCtrl.text.trim(),
+              ) ??
+              shift.markOrderDelivered(
+                widget.order.id,
+                paymentMethod: _selectedMethod,
+                podReceiptUrl: _receiptImagePath,
+                driverNotes: _notesCtrl.text.trim().isEmpty
+                    ? null
+                    : _notesCtrl.text.trim(),
+              ));
+      if (!ok) throw StateError(shift.statusError ?? 'لم يتأكد حفظ التسليم.');
 
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text('تم تأكيد تسليم الطلب ${widget.order.trackingNumber} بنجاح!'),
+            content: Text(
+              'تم تأكيد تسليم الطلب ${widget.order.trackingNumber} بنجاح!',
+            ),
             backgroundColor: AppColors.statusDelivered,
           ),
         );
@@ -267,17 +285,24 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                         Text(
                           _isDelivering
                               ? 'إثبات وتأكيد التسليم (POD)'
-                              : (_isFailing ? 'إبلاغ عن تعذر التسليم' : 'تحديث حالة الشحنة'),
+                              : (_isFailing
+                                    ? 'إبلاغ عن تعذر التسليم'
+                                    : 'تحديث حالة الشحنة'),
                           style: AppTypography.titleLarge,
                         ),
                         const SizedBox(height: 2),
-                        Text('${order.trackingNumber} • ${order.customerName}', style: AppTypography.bodySmall),
+                        Text(
+                          '${order.trackingNumber} • ${order.customerName}',
+                          style: AppTypography.bodySmall,
+                        ),
                       ],
                     ),
                   ],
                 ),
                 IconButton(
-                  onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                  onPressed: _isLoading
+                      ? null
+                      : () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded),
                   visualDensity: VisualDensity.compact,
                 ),
@@ -314,24 +339,48 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('المبلغ المطلوب تحصيله:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        const Text(
+                          'المبلغ المطلوب تحصيله:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                         Text(
                           Formatters.formatCurrency(order.codAmount),
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                          ),
                         ),
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFDCFCE7),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Row(
                         children: [
-                          Icon(Icons.verified_rounded, size: 16, color: Color(0xFF16A34A)),
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 16,
+                            color: Color(0xFF16A34A),
+                          ),
                           SizedBox(width: 4),
-                          Text('تسليم نهائي', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                          Text(
+                            'تسليم نهائي',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF15803D),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -341,7 +390,12 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
               const SizedBox(height: 16),
 
               // Payment Method Selection
-              Text('اختر طريقة الدفع المحصلة:', style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                'اختر طريقة الدفع المحصلة:',
+                style: AppTypography.titleSmall.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 10),
 
               Row(
@@ -371,7 +425,8 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
               const SizedBox(height: 16),
 
               // Optional Receipt Image for Digital Transfers
-              if (_selectedMethod == PaymentMethod.instaPay || _selectedMethod == PaymentMethod.bankWallet) ...[
+              if (_selectedMethod == PaymentMethod.instaPay ||
+                  _selectedMethod == PaymentMethod.bankWallet) ...[
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -387,22 +442,42 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                         children: [
                           const Row(
                             children: [
-                              Icon(Icons.receipt_long_rounded, color: AppColors.primary, size: 18),
+                              Icon(
+                                Icons.receipt_long_rounded,
+                                color: AppColors.primary,
+                                size: 18,
+                              ),
                               SizedBox(width: 6),
                               Text(
                                 'صورة إيصال التحويل (اختياري):',
-                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF1E40AF)),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: Color(0xFF1E40AF),
+                                ),
                               ),
                             ],
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFF93C5FD)),
+                              border: Border.all(
+                                color: const Color(0xFF93C5FD),
+                              ),
                             ),
-                            child: const Text('اختياري', style: TextStyle(fontSize: 10, color: Color(0xFF1D4ED8), fontWeight: FontWeight.bold)),
+                            child: const Text(
+                              'اختياري',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Color(0xFF1D4ED8),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -415,13 +490,30 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                               child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: Colors.white,
-                                  side: const BorderSide(color: Color(0xFF93C5FD)),
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  side: const BorderSide(
+                                    color: Color(0xFF93C5FD),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
                                 ),
                                 onPressed: _showImageSourceOptions,
-                                icon: const Icon(Icons.add_a_photo_outlined, size: 20, color: AppColors.primary),
-                                label: const Text('إرفاق صورة إيصال التحويل (كاميرا / معرض)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                                icon: const Icon(
+                                  Icons.add_a_photo_outlined,
+                                  size: 20,
+                                  color: AppColors.primary,
+                                ),
+                                label: const Text(
+                                  'إرفاق صورة إيصال التحويل (كاميرا / معرض)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -431,30 +523,55 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: const Color(0xFF86EFAC)),
+                                border: Border.all(
+                                  color: const Color(0xFF86EFAC),
+                                ),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A), size: 18),
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: Color(0xFF16A34A),
+                                    size: 18,
+                                  ),
                                   const SizedBox(width: 8),
                                   const Expanded(
                                     child: Text(
                                       'تم اختيار صورة الإيصال بنجاح',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF15803D),
+                                      ),
                                     ),
                                   ),
                                   TextButton.icon(
                                     onPressed: _showImageSourceOptions,
-                                    icon: const Icon(Icons.sync_rounded, size: 14),
-                                    label: const Text('تغيير', style: TextStyle(fontSize: 11)),
+                                    icon: const Icon(
+                                      Icons.sync_rounded,
+                                      size: 14,
+                                    ),
+                                    label: const Text(
+                                      'تغيير',
+                                      style: TextStyle(fontSize: 11),
+                                    ),
                                   ),
                                   IconButton(
-                                    onPressed: () => setState(() => _receiptImagePath = null),
-                                    icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 18),
+                                    onPressed: () => setState(
+                                      () => _receiptImagePath = null,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      color: AppColors.error,
+                                      size: 18,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                 ],
@@ -481,7 +598,12 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
               ],
 
               // Driver Delivery Notes
-              Text('ملاحظة السائق على الطلب (اختياري):', style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                'ملاحظة السائق على الطلب (اختياري):',
+                style: AppTypography.titleSmall.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 4),
               const Text(
                 'ملاحظات تشغيلية (التحويل تم على رقم مختلف، الزبون سيء، المكان مش مظبوط، إلخ)',
@@ -512,9 +634,22 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                   hintStyle: const TextStyle(fontSize: 12),
                   filled: true,
                   fillColor: const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.surfaceBorder)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.surfaceBorder)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(
+                      color: AppColors.surfaceBorder,
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(
+                      color: AppColors.surfaceBorder,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -538,21 +673,36 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                       color: AppColors.statusPickedUpBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.local_shipping_rounded, color: AppColors.statusPickedUp),
+                    child: const Icon(
+                      Icons.local_shipping_rounded,
+                      color: AppColors.statusPickedUp,
+                    ),
                   ),
-                  title: const Text('استلام الشحنة وبدء التوصيل (In Transit)', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('تأكيد استلام الطرد من التاجر أو المركز'),
-                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                  title: const Text(
+                    'استلام الشحنة وبدء التوصيل (In Transit)',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'تأكيد استلام الطرد من التاجر أو المركز',
+                  ),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                  ),
                   onTap: () async {
                     final navigator = Navigator.of(context);
                     final messenger = ScaffoldMessenger.of(context);
                     setState(() => _isLoading = true);
                     try {
-                      await widget.onMarkPickedUp().timeout(const Duration(seconds: 4), onTimeout: () {});
+                      if (!await widget.onMarkPickedUp()) {
+                        throw StateError('لم يتأكد حفظ الاستلام.');
+                      }
                       if (mounted) {
                         messenger.showSnackBar(
                           SnackBar(
-                            content: Text('الطلب ${order.trackingNumber} الآن قيد التوصيل مع السائق ✓'),
+                            content: Text(
+                              'الطلب ${order.trackingNumber} الآن قيد التوصيل مع السائق ✓',
+                            ),
                             backgroundColor: AppColors.statusPickedUp,
                           ),
                         );
@@ -561,7 +711,10 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                     } catch (e) {
                       if (mounted) {
                         messenger.showSnackBar(
-                          SnackBar(content: Text('حدث خطأ أثناء استلام الشحنة: $e'), backgroundColor: AppColors.error),
+                          SnackBar(
+                            content: Text('حدث خطأ أثناء استلام الشحنة: $e'),
+                            backgroundColor: AppColors.error,
+                          ),
                         );
                       }
                     } finally {
@@ -580,9 +733,15 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                     color: AppColors.statusDeliveredBg,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.check_circle_rounded, color: AppColors.statusDelivered),
+                  child: const Icon(
+                    Icons.check_circle_rounded,
+                    color: AppColors.statusDelivered,
+                  ),
                 ),
-                title: const Text('تسجيل تسليم الطلب (POD)', style: TextStyle(fontWeight: FontWeight.w600)),
+                title: const Text(
+                  'تسجيل تسليم الطلب (POD)',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
                 subtitle: Text(
                   order.codAmount > 0
                       ? 'اختيار طريقة الدفع: كاش أو إنستاباي أو محفظة (${Formatters.formatCurrency(order.codAmount)})'
@@ -603,11 +762,24 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                     color: AppColors.statusFailedBg,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.error_outline_rounded, color: AppColors.statusFailed),
+                  child: const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.statusFailed,
+                  ),
                 ),
-                title: const Text('إبلاغ عن مشكلة / تعذر التسليم (Failed)', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.statusFailed)),
+                title: const Text(
+                  'إبلاغ عن مشكلة / تعذر التسليم (Failed)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.statusFailed,
+                  ),
+                ),
                 subtitle: const Text('العميل لا يرد، العنوان غير صحيح، إلخ'),
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.statusFailed),
+                trailing: const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 14,
+                  color: AppColors.statusFailed,
+                ),
                 onTap: () => setState(() => _isFailing = true),
               ),
               const Divider(),
@@ -621,31 +793,55 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                     color: const Color(0xFFDCFCE7),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
+                  child: const Icon(
+                    Icons.chat_rounded,
+                    color: Color(0xFF16A34A),
+                  ),
                 ),
-                title: const Text('إشعار العميل عبر واتساب', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF16A34A))),
-                subtitle: const Text('إرسال وقت الوصول المتوقع ورقم الطلب بالعربية'),
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF16A34A)),
+                title: const Text(
+                  'إشعار العميل عبر واتساب',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF16A34A),
+                  ),
+                ),
+                subtitle: const Text(
+                  'إرسال وقت الوصول المتوقع ورقم الطلب بالعربية',
+                ),
+                trailing: const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 14,
+                  color: Color(0xFF16A34A),
+                ),
                 onTap: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   messenger.showSnackBar(
                     const SnackBar(
-                      content: Text('جاري حساب وقت الوصول والمسافة وإرسال رسالة الواتساب...'),
+                      content: Text(
+                        'جاري حساب وقت الوصول والمسافة وإرسال رسالة الواتساب...',
+                      ),
                       duration: Duration(seconds: 2),
                     ),
                   );
                   final driverPos = await shift.getFreshestLocation();
-                  final custPos = LatLng(order.destinationLat, order.destinationLng);
-                  final result = await sl<WhatsAppNotificationService>().notifyCustomerViaWhatsApp(
-                    recipientPhone: order.customerPhone,
-                    orderNumber: order.trackingNumber,
-                    driverLocation: driverPos,
-                    customerLocation: custPos,
+                  final custPos = LatLng(
+                    order.destinationLat,
+                    order.destinationLng,
                   );
+                  final result = await sl<WhatsAppNotificationService>()
+                      .notifyCustomerViaWhatsApp(
+                        recipientPhone: order.customerPhone,
+                        orderNumber: order.trackingNumber,
+                        driverLocation: driverPos,
+                        customerLocation: custPos,
+                      );
                   if (!result.success && mounted) {
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text(result.errorMessage ?? 'تعذر فتح تطبيق واتساب على الجهاز'),
+                        content: Text(
+                          result.errorMessage ??
+                              'تعذر فتح تطبيق واتساب على الجهاز',
+                        ),
                         backgroundColor: AppColors.error,
                       ),
                     );
@@ -656,7 +852,10 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
               // --- FAILURE REASON SELECTION FORM ---
               Text(
                 'حدد سبب تعذر التسليم:',
-                style: AppTypography.titleSmall.copyWith(color: AppColors.statusFailed, fontWeight: FontWeight.bold),
+                style: AppTypography.titleSmall.copyWith(
+                  color: AppColors.statusFailed,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 8),
 
@@ -678,7 +877,8 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                   controller: _customReasonCtrl,
                   decoration: const InputDecoration(
                     labelText: 'توضيح سبب الفشل بالتفصيل',
-                    hintText: 'اكتب المشكلة التي واجهتك مع العميل أو العنوان...',
+                    hintText:
+                        'اكتب المشكلة التي واجهتك مع العميل أو العنوان...',
                   ),
                 ),
               ],
@@ -704,13 +904,19 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                         setState(() => _isLoading = true);
                         try {
                           final reason = _selectedReason.contains('Other')
-                              ? (_customReasonCtrl.text.isNotEmpty ? _customReasonCtrl.text.trim() : 'سبب غير محدد')
+                              ? (_customReasonCtrl.text.isNotEmpty
+                                    ? _customReasonCtrl.text.trim()
+                                    : 'سبب غير محدد')
                               : _selectedReason;
-                          await widget.onMarkFailed(reason).timeout(const Duration(seconds: 4), onTimeout: () {});
+                          if (!await widget.onMarkFailed(reason)) {
+                            throw StateError('لم يتأكد حفظ الحالة.');
+                          }
                           if (mounted) {
                             messenger.showSnackBar(
                               SnackBar(
-                                content: Text('تم تسجيل تعذر تسليم الطلب ${order.trackingNumber} بنجاح'),
+                                content: Text(
+                                  'تم تسجيل تعذر تسليم الطلب ${order.trackingNumber} بنجاح',
+                                ),
                                 backgroundColor: AppColors.statusFailed,
                               ),
                             );
@@ -719,7 +925,12 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
                         } catch (e) {
                           if (mounted) {
                             messenger.showSnackBar(
-                              SnackBar(content: Text('حدث خطأ أثناء تسجيل تعذر التسليم: $e'), backgroundColor: AppColors.error),
+                              SnackBar(
+                                content: Text(
+                                  'حدث خطأ أثناء تسجيل تعذر التسليم: $e',
+                                ),
+                                backgroundColor: AppColors.error,
+                              ),
                             );
                           }
                         } finally {
@@ -760,7 +971,11 @@ class _DeliveryStatusActionSheetState extends State<DeliveryStatusActionSheet> {
           ),
           child: Column(
             children: [
-              Icon(icon, color: isSelected ? AppColors.primary : AppColors.textSecondary, size: 24),
+              Icon(
+                icon,
+                color: isSelected ? AppColors.primary : AppColors.textSecondary,
+                size: 24,
+              ),
               const SizedBox(height: 6),
               Text(
                 title,

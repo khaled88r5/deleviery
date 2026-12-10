@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:deleviery/core/services/location_service.dart';
@@ -31,7 +32,9 @@ class FakeLocationService implements LocationService {
   Future<bool> openLocationSettings() async => true;
 
   @override
-  Future<LocationCoordinate?> getCurrentLocation({bool forceRefresh = false}) async {
+  Future<LocationCoordinate?> getCurrentLocation({
+    bool forceRefresh = false,
+  }) async {
     return nextLocation;
   }
 
@@ -61,6 +64,7 @@ class FakeLocationService implements LocationService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('Driver Device GPS & Fresh Location Tests', () {
     late FakeLocationService fakeLocationService;
     late MockDriverRepository mockDriverRepo;
@@ -97,7 +101,7 @@ void main() {
       );
     });
 
-    test('getFreshestLocation acquires real device coordinates and updates driver state', () async {
+    test('getFreshestLocation updates navigation without writing to the driver profile', () async {
       shiftProvider.initializeForDriver(initialDriver);
 
       // Suppose the driver is physically at Alexandria (31.2001, 29.9187)
@@ -115,17 +119,19 @@ void main() {
       expect(shiftProvider.currentLat, closeTo(31.2001, 0.0001));
       expect(shiftProvider.currentLng, closeTo(29.9187, 0.0001));
 
-      // Verify that driver repository was also updated with the real GPS coordinates
+      // Live fixes belong to RTDB during a shift, not to the driver profile.
       final updatedResult = await mockDriverRepo.getDriverById('DRV-101');
       expect(updatedResult.isSuccess, isTrue);
       final updatedDriver = updatedResult.dataOrNull!;
-      expect(updatedDriver.currentLatitude, closeTo(31.2001, 0.0001));
-      expect(updatedDriver.currentLongitude, closeTo(29.9187, 0.0001));
+      expect(updatedDriver.currentLatitude, initialDriver.currentLatitude);
+      expect(updatedDriver.currentLongitude, initialDriver.currentLongitude);
     });
 
     test('WhatsApp notification uses real driver position to calculate accurate ETA', () async {
       final routingService = MockRoutingService();
-      final whatsappService = WhatsAppNotificationService(routingService: routingService);
+      final whatsappService = WhatsAppNotificationService(
+        routingService: routingService,
+      );
 
       // Real driver location in Maadi, Cairo
       const driverMaadi = LatLng(29.9602, 31.2569);

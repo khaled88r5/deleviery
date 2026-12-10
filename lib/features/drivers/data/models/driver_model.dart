@@ -33,11 +33,14 @@ class DriverModel extends DriverEntity {
       maxConcurrentOrders: json['max_concurrent_orders'] as int? ?? 5,
       rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
       totalDeliveriesCompleted: json['total_deliveries_completed'] as int? ?? 0,
-      shiftStartedAt: json['shift_started_at'] != null ? DateTime.parse(json['shift_started_at'] as String) : null,
-      assignedZone: json['assigned_zone'] as String? ?? 'Cairo - Central & Giza',
+      shiftStartedAt: json['shift_started_at'] != null
+          ? DateTime.parse(json['shift_started_at'] as String)
+          : null,
+      assignedZone:
+          json['assigned_zone'] as String? ?? 'Cairo - Central & Giza',
       lastLocationUpdate: json['last_location_update'] != null
           ? DateTime.parse(json['last_location_update'] as String)
-          : DateTime.now(),
+          : DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 
@@ -90,7 +93,8 @@ class DriverModel extends DriverEntity {
       currentLongitude: currentLongitude ?? this.currentLongitude,
       maxConcurrentOrders: maxConcurrentOrders ?? this.maxConcurrentOrders,
       rating: rating ?? this.rating,
-      totalDeliveriesCompleted: totalDeliveriesCompleted ?? this.totalDeliveriesCompleted,
+      totalDeliveriesCompleted:
+          totalDeliveriesCompleted ?? this.totalDeliveriesCompleted,
       shiftStartedAt: shiftStartedAt ?? this.shiftStartedAt,
       assignedZone: assignedZone ?? this.assignedZone,
       lastLocationUpdate: lastLocationUpdate ?? this.lastLocationUpdate,

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -69,7 +70,8 @@ class GeolocatorLocationService implements LocationService {
   Future<bool> checkPermission() async {
     try {
       final permission = await Geolocator.checkPermission();
-      return permission == LocationPermission.always || permission == LocationPermission.whileInUse;
+      return permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
     } catch (e) {
       debugPrint('Location permission check error: $e');
       return false;
@@ -83,7 +85,8 @@ class GeolocatorLocationService implements LocationService {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      return permission == LocationPermission.always || permission == LocationPermission.whileInUse;
+      return permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
     } catch (e) {
       debugPrint('Location permission request error: $e');
       return false;
@@ -109,13 +112,19 @@ class GeolocatorLocationService implements LocationService {
   }
 
   @override
-  Future<LocationCoordinate?> getCurrentLocation({bool forceRefresh = false}) async {
-    if (!forceRefresh && _lastKnownLocation != null && _lastKnownLocation!.isRealGps) {
+  Future<LocationCoordinate?> getCurrentLocation({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _lastKnownLocation != null &&
+        _lastKnownLocation!.isRealGps) {
       return _lastKnownLocation;
     }
 
-    final isMobile = !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+    final isMobile =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
 
     try {
       final serviceEnabled = await isLocationServiceEnabled();
@@ -152,7 +161,9 @@ class GeolocatorLocationService implements LocationService {
       _lastKnownLocation = coord;
       return coord;
     } catch (e) {
-      debugPrint('Failed to get real GPS: $e; attempting last known position...');
+      debugPrint(
+        'Failed to get real GPS: $e; attempting last known position...',
+      );
       try {
         final lastPos = await Geolocator.getLastKnownPosition();
         if (lastPos != null) {
@@ -182,71 +193,85 @@ class GeolocatorLocationService implements LocationService {
     _isTracking = true;
     _hasReceivedRealGps = false;
 
-    final isMobile = !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+    final isMobile =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
 
     // If we already have a real GPS location, emit it immediately
     if (_lastKnownLocation != null && _lastKnownLocation!.isRealGps) {
       _streamController.add(_lastKnownLocation!);
-    } else if (!isMobile && (simulatedBase != null || _lastKnownLocation != null)) {
+    } else if (!isMobile &&
+        (simulatedBase != null || _lastKnownLocation != null)) {
       final base = _lastKnownLocation ?? simulatedBase ?? _fallbackDefault();
       _streamController.add(base);
     }
 
     // 1. Immediately request fresh GPS position on mobile
-    getCurrentLocation(forceRefresh: true).then((coord) {
-      if (coord != null && coord.isRealGps && _isTracking) {
-        _hasReceivedRealGps = true;
-        _fallbackStartTimer?.cancel();
-        _fallbackStartTimer = null;
-        _simulationTimer?.cancel();
-        _simulationTimer = null;
-        _lastKnownLocation = coord;
-        _streamController.add(coord);
-      }
-    }).catchError((err) {
-      debugPrint('Error getting initial GPS position: $err');
-    });
+    getCurrentLocation(forceRefresh: true)
+        .then((coord) {
+          if (coord != null && coord.isRealGps && _isTracking) {
+            _hasReceivedRealGps = true;
+            _fallbackStartTimer?.cancel();
+            _fallbackStartTimer = null;
+            _simulationTimer?.cancel();
+            _simulationTimer = null;
+            _lastKnownLocation = coord;
+            _streamController.add(coord);
+          }
+        })
+        .catchError((err) {
+          debugPrint('Error getting initial GPS position: $err');
+        });
 
     // 2. Start real GPS position stream
     try {
-      final LocationSettings settings = defaultTargetPlatform == TargetPlatform.android
+      final LocationSettings settings =
+          defaultTargetPlatform == TargetPlatform.android
           ? AndroidSettings(
               accuracy: LocationAccuracy.high,
               distanceFilter: 0,
-              intervalDuration: const Duration(seconds: 3),
+              intervalDuration: const Duration(seconds: 10),
+              foregroundNotificationConfig: const ForegroundNotificationConfig(
+                notificationTitle: "مسار: الشيفت شغال",
+                notificationText:
+                    "الموقع بيتحدث أثناء الشيفت. انهي الشيفت لإيقاف التتبع.",
+                notificationChannelName: "تتبع الشيفت",
+                notificationIcon: AndroidResource(name: "ic_notification"),
+                setOngoing: true,
+              ),
             )
           : const LocationSettings(
               accuracy: LocationAccuracy.high,
               distanceFilter: 0,
             );
 
-      _positionSubscription = Geolocator.getPositionStream(
-        locationSettings: settings,
-      ).listen(
-        (pos) {
-          _hasReceivedRealGps = true;
-          _fallbackStartTimer?.cancel();
-          _fallbackStartTimer = null;
-          _simulationTimer?.cancel();
-          _simulationTimer = null;
+      _positionSubscription =
+          Geolocator.getPositionStream(locationSettings: settings).listen(
+            (pos) {
+              _hasReceivedRealGps = true;
+              _fallbackStartTimer?.cancel();
+              _fallbackStartTimer = null;
+              _simulationTimer?.cancel();
+              _simulationTimer = null;
 
-          final coord = LocationCoordinate(
-            latitude: pos.latitude,
-            longitude: pos.longitude,
-            accuracy: pos.accuracy,
-            heading: pos.heading,
-            speed: pos.speed,
-            timestamp: pos.timestamp,
-            isRealGps: true,
+              final coord = LocationCoordinate(
+                latitude: pos.latitude,
+                longitude: pos.longitude,
+                accuracy: pos.accuracy,
+                heading: pos.heading,
+                speed: pos.speed,
+                timestamp: pos.timestamp,
+                isRealGps: true,
+              );
+              _lastKnownLocation = coord;
+              _streamController.add(coord);
+            },
+            onError: (err) {
+              debugPrint('Position stream error: $err');
+              stopTracking();
+            },
           );
-          _lastKnownLocation = coord;
-          _streamController.add(coord);
-        },
-        onError: (err) {
-          debugPrint('Position stream error: $err');
-        },
-      );
     } catch (e) {
       debugPrint('Could not bind real GPS stream: $e');
     }
@@ -255,7 +280,9 @@ class GeolocatorLocationService implements LocationService {
     if (!isMobile) {
       _fallbackStartTimer = Timer(const Duration(seconds: 5), () {
         if (!_isTracking || _hasReceivedRealGps) return;
-        debugPrint('No real device GPS received; starting fallback movement simulation for desktop');
+        debugPrint(
+          'No real device GPS received; starting fallback movement simulation for desktop',
+        );
 
         final base = _lastKnownLocation ?? simulatedBase ?? _fallbackDefault();
         int step = 0;
@@ -267,8 +294,10 @@ class GeolocatorLocationService implements LocationService {
           }
           step++;
           final currentBase = _lastKnownLocation ?? base;
-          final latOffset = 0.0003 * (step % 4 == 0 ? 1 : (step % 2 == 0 ? -1 : 0.5));
-          final lngOffset = 0.0003 * (step % 3 == 0 ? 1 : (step % 2 == 0 ? -0.8 : 0.3));
+          final latOffset =
+              0.0003 * (step % 4 == 0 ? 1 : (step % 2 == 0 ? -1 : 0.5));
+          final lngOffset =
+              0.0003 * (step % 3 == 0 ? 1 : (step % 2 == 0 ? -0.8 : 0.3));
           final updated = LocationCoordinate(
             latitude: currentBase.latitude + latOffset,
             longitude: currentBase.longitude + lngOffset,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/utils/geo_calculator.dart';
@@ -51,7 +52,9 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
   void initState() {
     super.initState();
     // Default to the first eligible driver that isn't the current driver
-    final eligible = widget.availableDrivers.where((d) => !d.isInactive).toList();
+    final eligible = widget.availableDrivers
+        .where((d) => !d.isInactive)
+        .toList();
     if (eligible.isNotEmpty) {
       _selectedDriver = eligible.firstWhere(
         (d) => d.id != widget.order.assignedDriverId,
@@ -63,23 +66,24 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
   @override
   Widget build(BuildContext context) {
     // Sort drivers by proximity to order delivery coordinates
-    final sortedDrivers = List<DriverEntity>.from(
-      widget.availableDrivers.where((d) => !d.isInactive),
-    )..sort((a, b) {
-        final distA = GeoCalculator.distanceBetweenKm(
-          a.currentLatitude,
-          a.currentLongitude,
-          widget.order.destinationLat,
-          widget.order.destinationLng,
-        );
-        final distB = GeoCalculator.distanceBetweenKm(
-          b.currentLatitude,
-          b.currentLongitude,
-          widget.order.destinationLat,
-          widget.order.destinationLng,
-        );
-        return distA.compareTo(distB);
-      });
+    final sortedDrivers =
+        List<DriverEntity>.from(
+          widget.availableDrivers.where((d) => !d.isInactive),
+        )..sort((a, b) {
+          final distA = GeoCalculator.distanceBetweenKm(
+            a.currentLatitude,
+            a.currentLongitude,
+            widget.order.destinationLat,
+            widget.order.destinationLng,
+          );
+          final distB = GeoCalculator.distanceBetweenKm(
+            b.currentLatitude,
+            b.currentLongitude,
+            widget.order.destinationLat,
+            widget.order.destinationLng,
+          );
+          return distA.compareTo(distB);
+        });
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -105,14 +109,23 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                           color: AppColors.primarySoft,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Icon(Icons.swap_horiz_rounded, color: AppColors.primary),
+                        child: const Icon(
+                          Icons.swap_horiz_rounded,
+                          color: AppColors.primary,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Assign Driver', style: AppTypography.titleLarge),
-                          Text(widget.order.trackingNumber, style: AppTypography.bodySmall),
+                          Text(
+                            'Assign Driver',
+                            style: AppTypography.titleLarge,
+                          ),
+                          Text(
+                            widget.order.trackingNumber,
+                            style: AppTypography.bodySmall,
+                          ),
                         ],
                       ),
                     ],
@@ -174,7 +187,8 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                   itemBuilder: (context, index) {
                     final driver = sortedDrivers[index];
                     final isSelected = _selectedDriver?.id == driver.id;
-                    final isCurrent = widget.order.assignedDriverId == driver.id;
+                    final isCurrent =
+                        widget.order.assignedDriverId == driver.id;
                     final workload = widget.driverWorkloads[driver.id] ?? 0;
 
                     final distanceKm = GeoCalculator.distanceBetweenKm(
@@ -186,11 +200,18 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
 
                     return CustomCard(
                       onTap: () => setState(() => _selectedDriver = driver),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       margin: const EdgeInsets.only(bottom: 8),
-                      backgroundColor: isSelected ? AppColors.primarySoft : AppColors.surface,
+                      backgroundColor: isSelected
+                          ? AppColors.primarySoft
+                          : AppColors.surface,
                       border: Border.all(
-                        color: isSelected ? AppColors.primary : AppColors.surfaceBorder,
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.surfaceBorder,
                         width: isSelected ? 1.5 : 1.0,
                       ),
                       child: Row(
@@ -198,7 +219,8 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                           Radio<String>(
                             value: driver.id,
                             groupValue: _selectedDriver?.id,
-                            onChanged: (_) => setState(() => _selectedDriver = driver),
+                            onChanged: (_) =>
+                                setState(() => _selectedDriver = driver),
                             activeColor: AppColors.primary,
                           ),
                           const SizedBox(width: 8),
@@ -210,17 +232,27 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                                   children: [
                                     Text(
                                       driver.name,
-                                      style: AppTypography.titleSmall.copyWith(fontSize: 14),
+                                      style: AppTypography.titleSmall.copyWith(
+                                        fontSize: 14,
+                                      ),
                                     ),
                                     if (isCurrent) ...[
                                       const SizedBox(width: 6),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: AppColors.surfaceBorder,
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
                                         ),
-                                        child: const Text('Current', style: TextStyle(fontSize: 10)),
+                                        child: const Text(
+                                          'Current',
+                                          style: TextStyle(fontSize: 10),
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -244,7 +276,9 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                                 ),
                               ),
                               Text(
-                                driver.status == DriverStatus.onShift ? 'On Shift' : 'Off Duty',
+                                driver.status == DriverStatus.onShift
+                                    ? 'On Shift'
+                                    : 'Off Duty',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: driver.status == DriverStatus.onShift
@@ -288,14 +322,16 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                               final success = await widget.onAssign(
                                 _selectedDriver!.id,
                                 driverName,
-                              ).timeout(const Duration(seconds: 4), onTimeout: () => true);
+                              );
 
                               if (!mounted) return;
                               if (success) {
                                 nav.pop(true);
                                 messenger.showSnackBar(
                                   SnackBar(
-                                    content: Text('تم إسناد الطلب $tracking للسائق $driverName بنجاح ✓'),
+                                    content: Text(
+                                      'تم إسناد الطلب $tracking للسائق $driverName بنجاح ✓',
+                                    ),
                                     backgroundColor: AppColors.statusDelivered,
                                   ),
                                 );
@@ -304,7 +340,9 @@ class _ReassignOrderDialogState extends State<ReassignOrderDialog> {
                               if (mounted) {
                                 messenger.showSnackBar(
                                   SnackBar(
-                                    content: Text('حدث خطأ أثناء إسناد الطلب: $e'),
+                                    content: Text(
+                                      'حدث خطأ أثناء إسناد الطلب: $e',
+                                    ),
                                     backgroundColor: AppColors.error,
                                   ),
                                 );

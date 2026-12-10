@@ -1,18 +1,12 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
-import '../../../../core/di/injection_container.dart';
-import '../../../../core/services/live_location_sync_service.dart';
-import '../../../../features/notifications/presentation/providers/notification_provider.dart';
+
 import '../../domain/entities/order_entity.dart';
 import '../../domain/repositories/order_repository.dart';
 import '../../data/models/order_model.dart';
 
-enum OrderSortBy {
-  newest,
-  oldest,
-  codHighToLow,
-  customerName,
-}
+enum OrderSortBy { newest, oldest, codHighToLow, customerName }
 
 class OrderProvider extends ChangeNotifier {
   final OrderRepository orderRepository;
@@ -29,13 +23,12 @@ class OrderProvider extends ChangeNotifier {
   OrderProvider({required this.orderRepository}) {
     loadOrders();
     _connectFirestoreStream();
-    _connectCloudSync();
   }
 
   void _connectFirestoreStream() {
     _ordersSub?.cancel();
     _ordersSub = orderRepository.ordersStream?.listen((liveOrders) {
-      if (liveOrders.isNotEmpty) {
+      {
         _orders = liveOrders;
         _isLoading = false;
         notifyListeners();
@@ -49,16 +42,6 @@ class OrderProvider extends ChangeNotifier {
     super.dispose();
   }
 
-  void _connectCloudSync() {
-    if (sl.isRegistered<LiveLocationSyncService>()) {
-      final sync = sl<LiveLocationSyncService>();
-      sync.onOrderCreated = applyCloudOrderCreate;
-      sync.onOrderUpdated = applyCloudOrderUpdate;
-      sync.onOrderStatusUpdated = applyCloudOrderStatusUpdate;
-      sync.onOrderAssigned = applyCloudOrderAssigned;
-    }
-  }
-
   List<OrderEntity> get orders => _orders;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -69,10 +52,13 @@ class OrderProvider extends ChangeNotifier {
 
   List<OrderEntity> get filteredOrders {
     var result = _orders.where((order) {
-      if (_selectedStatusFilter != null && order.status != _selectedStatusFilter) {
+      if (_selectedStatusFilter != null &&
+          order.status != _selectedStatusFilter) {
         return false;
       }
-      if (_selectedZoneFilter != null && _selectedZoneFilter != 'All' && order.zone != _selectedZoneFilter) {
+      if (_selectedZoneFilter != null &&
+          _selectedZoneFilter != 'All' &&
+          order.zone != _selectedZoneFilter) {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
@@ -106,11 +92,16 @@ class OrderProvider extends ChangeNotifier {
 
   // Dashboard KPI metrics
   int get totalOrdersCount => _orders.length;
-  int get pendingOrdersCount => _orders.where((o) => o.status == OrderStatus.pending).length;
-  int get assignedOrdersCount => _orders.where((o) => o.status == OrderStatus.assigned).length;
-  int get inTransitOrdersCount => _orders.where((o) => o.status == OrderStatus.pickedUp).length;
-  int get deliveredOrdersCount => _orders.where((o) => o.status == OrderStatus.delivered).length;
-  int get failedOrdersCount => _orders.where((o) => o.status == OrderStatus.failed).length;
+  int get pendingOrdersCount =>
+      _orders.where((o) => o.status == OrderStatus.pending).length;
+  int get assignedOrdersCount =>
+      _orders.where((o) => o.status == OrderStatus.assigned).length;
+  int get inTransitOrdersCount =>
+      _orders.where((o) => o.status == OrderStatus.pickedUp).length;
+  int get deliveredOrdersCount =>
+      _orders.where((o) => o.status == OrderStatus.delivered).length;
+  int get failedOrdersCount =>
+      _orders.where((o) => o.status == OrderStatus.failed).length;
 
   double get completionRate {
     final finished = deliveredOrdersCount + failedOrdersCount;
@@ -118,15 +109,25 @@ class OrderProvider extends ChangeNotifier {
     return (deliveredOrdersCount / finished) * 100.0;
   }
 
-  double get totalCodCollected =>
-      _orders.where((o) => o.status == OrderStatus.delivered).fold(0.0, (sum, o) => sum + o.codAmount);
+  double get totalCodCollected => _orders
+      .where((o) => o.status == OrderStatus.delivered)
+      .fold(0.0, (sum, o) => sum + o.codAmount);
 
-  double get pendingCodToCollect =>
-      _orders.where((o) => o.status == OrderStatus.assigned || o.status == OrderStatus.pickedUp).fold(0.0, (sum, o) => sum + o.codAmount);
+  double get pendingCodToCollect => _orders
+      .where(
+        (o) =>
+            o.status == OrderStatus.assigned ||
+            o.status == OrderStatus.pickedUp,
+      )
+      .fold(0.0, (sum, o) => sum + o.codAmount);
 
   // Financial collections breakdown by payment method
   double get totalCashCollected => _orders
-      .where((o) => o.isDelivered && (o.paymentMethod == PaymentMethod.cash || o.paymentMethod == null))
+      .where(
+        (o) =>
+            o.isDelivered &&
+            (o.paymentMethod == PaymentMethod.cash || o.paymentMethod == null),
+      )
       .fold(0.0, (sum, o) => sum + o.codAmount);
 
   double get totalDigitalCollected => _orders
@@ -138,7 +139,9 @@ class OrderProvider extends ChangeNotifier {
       .fold(0.0, (sum, o) => sum + o.codAmount);
 
   double get totalBankWalletCollected => _orders
-      .where((o) => o.isDelivered && o.paymentMethod == PaymentMethod.bankWallet)
+      .where(
+        (o) => o.isDelivered && o.paymentMethod == PaymentMethod.bankWallet,
+      )
       .fold(0.0, (sum, o) => sum + o.codAmount);
 
   // Date filtering helpers
@@ -154,12 +157,16 @@ class OrderProvider extends ChangeNotifier {
   }
 
   double getCodCollectedForDate(DateTime date) {
-    return getDeliveredOrdersForDate(date).fold(0.0, (sum, o) => sum + o.codAmount);
+    return getDeliveredOrdersForDate(date)
+        .fold(0.0, (sum, o) => sum + o.codAmount);
   }
 
   double getCashCollectedForDate(DateTime date) {
     return getDeliveredOrdersForDate(date)
-        .where((o) => o.paymentMethod == PaymentMethod.cash || o.paymentMethod == null)
+        .where(
+          (o) =>
+              o.paymentMethod == PaymentMethod.cash || o.paymentMethod == null,
+        )
         .fold(0.0, (sum, o) => sum + o.codAmount);
   }
 
@@ -194,21 +201,27 @@ class OrderProvider extends ChangeNotifier {
     driverGroups.forEach((driverId, orders) {
       final driverName = orders.first.assignedDriverName ?? 'سائق غير محدد';
       final cash = orders
-          .where((o) => o.paymentMethod == PaymentMethod.cash || o.paymentMethod == null)
+          .where(
+            (o) =>
+                o.paymentMethod == PaymentMethod.cash ||
+                o.paymentMethod == null,
+          )
           .fold(0.0, (sum, o) => sum + o.codAmount);
       final digital = orders
           .where((o) => o.isPaidDigitally)
           .fold(0.0, (sum, o) => sum + o.codAmount);
 
-      summaries.add(DriverDailyFinancialSummary(
-        driverId: driverId,
-        driverName: driverName,
-        completedOrdersCount: orders.length,
-        totalCashCollected: cash,
-        totalDigitalCollected: digital,
-        totalCollected: cash + digital,
-        orders: orders,
-      ));
+      summaries.add(
+        DriverDailyFinancialSummary(
+          driverId: driverId,
+          driverName: driverName,
+          completedOrdersCount: orders.length,
+          totalCashCollected: cash,
+          totalDigitalCollected: digital,
+          totalCollected: cash + digital,
+          orders: orders,
+        ),
+      );
     });
 
     summaries.sort((a, b) => b.totalCollected.compareTo(a.totalCollected));
@@ -222,7 +235,9 @@ class OrderProvider extends ChangeNotifier {
   }
 
   List<OrderEntity> getActiveOrdersForDriver(String driverId) {
-    return _orders.where((o) => o.assignedDriverId == driverId && o.isActive).toList();
+    return _orders
+        .where((o) => o.assignedDriverId == driverId && o.isActive)
+        .toList();
   }
 
   void setSearchQuery(String query) {
@@ -272,21 +287,12 @@ class OrderProvider extends ChangeNotifier {
     bool success = false;
     result.fold(
       onSuccess: (created) {
+        _orders.removeWhere((o) => o.id == created.id);
         _orders.insert(0, created);
         _errorMessage = null;
         success = true;
 
-        if (created.assignedDriverId != null && sl.isRegistered<NotificationProvider>()) {
-          sl<NotificationProvider>().notifyDriverOrderAssigned(
-            driverId: created.assignedDriverId!,
-            order: created,
-          );
-        }
-
         // Broadcast to cloud for real-time cross-device sync
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastOrderCreated(created);
-        }
       },
       onError: (failure) {
         _errorMessage = failure.message;
@@ -325,24 +331,8 @@ class OrderProvider extends ChangeNotifier {
         success = true;
 
         // Notify Admin if order was delivered by driver
-        if (status == OrderStatus.delivered && sl.isRegistered<NotificationProvider>()) {
-          sl<NotificationProvider>().notifyAdminOrderDelivered(
-            driverName: updated.assignedDriverName ?? 'السائق المسؤول',
-            order: updated,
-          );
-        }
 
         // Broadcast to cloud for real-time cross-device sync
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastOrderStatusUpdated(
-            orderId: orderId,
-            status: status,
-            paymentMethod: paymentMethod,
-            podReceiptUrl: podReceiptUrl,
-            driverNotes: driverNotes,
-            failureReason: failureReason,
-          );
-        }
 
         notifyListeners();
       },
@@ -355,8 +345,16 @@ class OrderProvider extends ChangeNotifier {
     return success;
   }
 
-  Future<bool> assignOrder(String orderId, String driverId, String driverName) async {
-    final result = await orderRepository.assignOrder(orderId, driverId, driverName);
+  Future<bool> assignOrder(
+    String orderId,
+    String driverId,
+    String driverName,
+  ) async {
+    final result = await orderRepository.assignOrder(
+      orderId,
+      driverId,
+      driverName,
+    );
     bool success = false;
     result.fold(
       onSuccess: (updated) {
@@ -367,21 +365,8 @@ class OrderProvider extends ChangeNotifier {
         success = true;
 
         // Notify driver if assigned
-        if (sl.isRegistered<NotificationProvider>() && updated.assignedDriverId != null) {
-          sl<NotificationProvider>().notifyDriverOrderAssigned(
-            driverId: updated.assignedDriverId!,
-            order: updated,
-          );
-        }
 
         // Broadcast to cloud
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastOrderAssigned(
-            orderId: orderId,
-            driverId: driverId,
-            driverName: driverName,
-          );
-        }
 
         notifyListeners();
       },
@@ -393,7 +378,6 @@ class OrderProvider extends ChangeNotifier {
     );
     return success;
   }
-
 
   Future<bool> updateOrderDetails({
     required String orderId,
@@ -412,71 +396,55 @@ class OrderProvider extends ChangeNotifier {
     if (index == -1) return false;
 
     final existing = _orders[index];
-    final updatedModel = (existing is OrderModel
-            ? existing
-            : OrderModel(
-                id: existing.id,
-                trackingNumber: existing.trackingNumber,
-                customerName: existing.customerName,
-                customerPhone: existing.customerPhone,
-                deliveryAddress: existing.deliveryAddress,
-                deliveryNotes: existing.deliveryNotes,
-                destinationLat: existing.destinationLat,
-                destinationLng: existing.destinationLng,
-                status: existing.status,
-                assignedDriverId: existing.assignedDriverId,
-                assignedDriverName: existing.assignedDriverName,
-                createdAt: existing.createdAt,
-                updatedAt: existing.updatedAt,
-                assignedAt: existing.assignedAt,
-                pickedUpAt: existing.pickedUpAt,
-                deliveredAt: existing.deliveredAt,
-                failureReason: existing.failureReason,
-                packageDescription: existing.packageDescription,
-                packageWeightKg: existing.packageWeightKg,
-                codAmount: existing.codAmount,
-                zone: existing.zone,
-                deliverySequence: existing.deliverySequence,
-              ))
-        .copyWith(
-      customerName: customerName,
-      customerPhone: customerPhone,
-      deliveryAddress: deliveryAddress,
-      destinationLat: destinationLat,
-      destinationLng: destinationLng,
-      codAmount: codAmount,
-      deliveryNotes: deliveryNotes,
-      zone: zone,
-      assignedDriverId: assignedDriverId ?? existing.assignedDriverId,
-      assignedDriverName: assignedDriverName ?? existing.assignedDriverName,
-      updatedAt: DateTime.now(),
-    );
+    final updatedModel =
+        (existing is OrderModel
+                ? existing
+                : OrderModel(
+                    id: existing.id,
+                    trackingNumber: existing.trackingNumber,
+                    customerName: existing.customerName,
+                    customerPhone: existing.customerPhone,
+                    deliveryAddress: existing.deliveryAddress,
+                    deliveryNotes: existing.deliveryNotes,
+                    destinationLat: existing.destinationLat,
+                    destinationLng: existing.destinationLng,
+                    status: existing.status,
+                    assignedDriverId: existing.assignedDriverId,
+                    assignedDriverName: existing.assignedDriverName,
+                    createdAt: existing.createdAt,
+                    updatedAt: existing.updatedAt,
+                    assignedAt: existing.assignedAt,
+                    pickedUpAt: existing.pickedUpAt,
+                    deliveredAt: existing.deliveredAt,
+                    failureReason: existing.failureReason,
+                    packageDescription: existing.packageDescription,
+                    packageWeightKg: existing.packageWeightKg,
+                    codAmount: existing.codAmount,
+                    zone: existing.zone,
+                    deliverySequence: existing.deliverySequence,
+                  ))
+            .copyWith(
+              customerName: customerName,
+              customerPhone: customerPhone,
+              deliveryAddress: deliveryAddress,
+              destinationLat: destinationLat,
+              destinationLng: destinationLng,
+              codAmount: codAmount,
+              deliveryNotes: deliveryNotes,
+              zone: zone,
+              assignedDriverId: assignedDriverId ?? existing.assignedDriverId,
+              assignedDriverName:
+                  assignedDriverName ?? existing.assignedDriverName,
+              updatedAt: DateTime.now(),
+            );
 
     final result = await orderRepository.updateOrder(updatedModel);
     bool success = false;
     result.fold(
       onSuccess: (updated) {
-        _orders[index] = updated;
+        final newIndex = _orders.indexWhere((o) => o.id == orderId);
+        if (newIndex != -1) _orders[newIndex] = updated;
         success = true;
-
-        final summaryParts = <String>[];
-        if (customerPhone != existing.customerPhone) summaryParts.add('الهاتف: $customerPhone');
-        if (deliveryAddress != existing.deliveryAddress) summaryParts.add('العنوان: $deliveryAddress');
-        final summary = summaryParts.isNotEmpty ? summaryParts.join(' • ') : 'تحديث في تفاصيل الطلب والموقع';
-
-        // Notify assigned driver about the updated customer/address details
-        if (updated.assignedDriverId != null && sl.isRegistered<NotificationProvider>()) {
-          sl<NotificationProvider>().notifyDriverOrderUpdated(
-            driverId: updated.assignedDriverId!,
-            order: updated,
-            updateSummary: summary,
-          );
-        }
-
-        // Broadcast to cloud for real-time cross-device sync
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastOrderUpdated(updatedModel, summary);
-        }
 
         notifyListeners();
       },
@@ -489,8 +457,14 @@ class OrderProvider extends ChangeNotifier {
     return success;
   }
 
-  Future<bool> reorderDriverOrders(String driverId, List<String> orderedOrderIds) async {
-    final result = await orderRepository.reorderDriverOrders(driverId, orderedOrderIds);
+  Future<bool> reorderDriverOrders(
+    String driverId,
+    List<String> orderedOrderIds,
+  ) async {
+    final result = await orderRepository.reorderDriverOrders(
+      driverId,
+      orderedOrderIds,
+    );
     bool success = false;
     result.fold(
       onSuccess: (_) {
@@ -531,7 +505,8 @@ class OrderProvider extends ChangeNotifier {
       onSuccess: (_) {
         final now = DateTime.now();
         for (int i = 0; i < _orders.length; i++) {
-          if (_orders[i].assignedDriverId == fromDriverId && _orders[i].isActive) {
+          if (_orders[i].assignedDriverId == fromDriverId &&
+              _orders[i].isActive) {
             _orders[i] = (_orders[i] as OrderModel).copyWith(
               assignedDriverId: toDriverId,
               assignedDriverName: toDriverName,
@@ -599,12 +574,6 @@ class OrderProvider extends ChangeNotifier {
       // Also save in local repository
       orderRepository.createOrder(created);
 
-      if (created.assignedDriverId != null && sl.isRegistered<NotificationProvider>()) {
-        sl<NotificationProvider>().notifyDriverOrderAssigned(
-          driverId: created.assignedDriverId!,
-          order: created,
-        );
-      }
       notifyListeners();
     } catch (e) {
       debugPrint('⚠️ Error in applyCloudOrderCreate: $e');
@@ -623,13 +592,6 @@ class OrderProvider extends ChangeNotifier {
       // Also save in local repository
       orderRepository.updateOrder(updated);
 
-      if (updated.assignedDriverId != null && sl.isRegistered<NotificationProvider>()) {
-        sl<NotificationProvider>().notifyDriverOrderUpdated(
-          driverId: updated.assignedDriverId!,
-          order: updated,
-          updateSummary: summary,
-        );
-      }
       notifyListeners();
     } catch (e) {
       debugPrint('⚠️ Error in applyCloudOrderUpdate: $e');
@@ -650,42 +612,47 @@ class OrderProvider extends ChangeNotifier {
       if (index != -1) {
         final existing = _orders[index];
         final now = DateTime.now();
-        final updated = (existing is OrderModel
-                ? existing
-                : OrderModel(
-                    id: existing.id,
-                    trackingNumber: existing.trackingNumber,
-                    customerName: existing.customerName,
-                    customerPhone: existing.customerPhone,
-                    deliveryAddress: existing.deliveryAddress,
-                    deliveryNotes: existing.deliveryNotes,
-                    destinationLat: existing.destinationLat,
-                    destinationLng: existing.destinationLng,
-                    status: existing.status,
-                    assignedDriverId: existing.assignedDriverId,
-                    assignedDriverName: existing.assignedDriverName,
-                    createdAt: existing.createdAt,
-                    updatedAt: existing.updatedAt,
-                    assignedAt: existing.assignedAt,
-                    pickedUpAt: existing.pickedUpAt,
-                    deliveredAt: existing.deliveredAt,
-                    failureReason: existing.failureReason,
-                    packageDescription: existing.packageDescription,
-                    packageWeightKg: existing.packageWeightKg,
-                    codAmount: existing.codAmount,
-                    zone: existing.zone,
-                    deliverySequence: existing.deliverySequence,
-                  ))
-            .copyWith(
-          status: status,
-          paymentMethod: paymentMethod ?? existing.paymentMethod,
-          podReceiptUrl: podReceiptUrl ?? existing.podReceiptUrl,
-          driverNotes: driverNotes ?? existing.driverNotes,
-          failureReason: failureReason ?? existing.failureReason,
-          updatedAt: now,
-          deliveredAt: status == OrderStatus.delivered ? (existing.deliveredAt ?? now) : existing.deliveredAt,
-          pickedUpAt: status == OrderStatus.pickedUp ? (existing.pickedUpAt ?? now) : existing.pickedUpAt,
-        );
+        final updated =
+            (existing is OrderModel
+                    ? existing
+                    : OrderModel(
+                        id: existing.id,
+                        trackingNumber: existing.trackingNumber,
+                        customerName: existing.customerName,
+                        customerPhone: existing.customerPhone,
+                        deliveryAddress: existing.deliveryAddress,
+                        deliveryNotes: existing.deliveryNotes,
+                        destinationLat: existing.destinationLat,
+                        destinationLng: existing.destinationLng,
+                        status: existing.status,
+                        assignedDriverId: existing.assignedDriverId,
+                        assignedDriverName: existing.assignedDriverName,
+                        createdAt: existing.createdAt,
+                        updatedAt: existing.updatedAt,
+                        assignedAt: existing.assignedAt,
+                        pickedUpAt: existing.pickedUpAt,
+                        deliveredAt: existing.deliveredAt,
+                        failureReason: existing.failureReason,
+                        packageDescription: existing.packageDescription,
+                        packageWeightKg: existing.packageWeightKg,
+                        codAmount: existing.codAmount,
+                        zone: existing.zone,
+                        deliverySequence: existing.deliverySequence,
+                      ))
+                .copyWith(
+                  status: status,
+                  paymentMethod: paymentMethod ?? existing.paymentMethod,
+                  podReceiptUrl: podReceiptUrl ?? existing.podReceiptUrl,
+                  driverNotes: driverNotes ?? existing.driverNotes,
+                  failureReason: failureReason ?? existing.failureReason,
+                  updatedAt: now,
+                  deliveredAt: status == OrderStatus.delivered
+                      ? (existing.deliveredAt ?? now)
+                      : existing.deliveredAt,
+                  pickedUpAt: status == OrderStatus.pickedUp
+                      ? (existing.pickedUpAt ?? now)
+                      : existing.pickedUpAt,
+                );
 
         _orders[index] = updated;
         orderRepository.updateOrderStatus(
@@ -697,12 +664,6 @@ class OrderProvider extends ChangeNotifier {
           failureReason: failureReason,
         );
 
-        if (status == OrderStatus.delivered && sl.isRegistered<NotificationProvider>()) {
-          sl<NotificationProvider>().notifyAdminOrderDelivered(
-            driverName: existing.assignedDriverName ?? 'السائق المسؤول',
-            order: updated,
-          );
-        }
         notifyListeners();
       }
     } catch (e) {
@@ -710,7 +671,12 @@ class OrderProvider extends ChangeNotifier {
     }
   }
 
-  void applyCloudOrderAssigned(String orderId, String driverId, String driverName, bool isHub) {
+  void applyCloudOrderAssigned(
+    String orderId,
+    String driverId,
+    String driverName,
+    bool isHub,
+  ) {
     try {
       _orders = List<OrderEntity>.from(_orders);
       final index = _orders.indexWhere((o) => o.id == orderId);
@@ -726,14 +692,6 @@ class OrderProvider extends ChangeNotifier {
           );
           _orders[index] = updated;
           orderRepository.assignOrder(orderId, driverId, driverName);
-
-          if (sl.isRegistered<NotificationProvider>()) {
-            sl<NotificationProvider>().notifyDriverOrderAssigned(
-              driverId: driverId,
-              order: updated,
-              isMidShiftHubPickup: isHub,
-            );
-          }
         }
         notifyListeners();
       }

@@ -1,13 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../../features/driver/domain/entities/shift_record_entity.dart';
 import '../utils/geo_calculator.dart';
 
 class ShiftHistoryService extends ChangeNotifier {
   final List<ShiftRecordEntity> _records = [];
 
-  ShiftHistoryService() {
-    _initMockShiftHistory();
+  ShiftHistoryService({bool includeDemoHistory = true}) {
+    if (includeDemoHistory) _initMockShiftHistory();
   }
 
   List<ShiftRecordEntity> get records => List.unmodifiable(_records);
@@ -23,8 +24,20 @@ class ShiftHistoryService extends ChangeNotifier {
         driverId: 'DRV-101',
         driverName: 'Ahmed Al-Masri',
         shiftDate: yesterday,
-        startTime: DateTime(yesterday.year, yesterday.month, yesterday.day, 9, 0),
-        endTime: DateTime(yesterday.year, yesterday.month, yesterday.day, 17, 30),
+        startTime: DateTime(
+          yesterday.year,
+          yesterday.month,
+          yesterday.day,
+          9,
+          0,
+        ),
+        endTime: DateTime(
+          yesterday.year,
+          yesterday.month,
+          yesterday.day,
+          17,
+          30,
+        ),
         routePoints: const [
           LatLng(30.0382, 31.2114), // Dokki Hub
           LatLng(30.0395, 31.2130), // Tahrir bridge link
@@ -47,8 +60,20 @@ class ShiftHistoryService extends ChangeNotifier {
         driverId: 'DRV-102',
         driverName: 'Youssef Taha',
         shiftDate: yesterday,
-        startTime: DateTime(yesterday.year, yesterday.month, yesterday.day, 8, 30),
-        endTime: DateTime(yesterday.year, yesterday.month, yesterday.day, 16, 45),
+        startTime: DateTime(
+          yesterday.year,
+          yesterday.month,
+          yesterday.day,
+          8,
+          30,
+        ),
+        endTime: DateTime(
+          yesterday.year,
+          yesterday.month,
+          yesterday.day,
+          16,
+          45,
+        ),
         routePoints: const [
           LatLng(29.9800, 31.1350), // Pyramids Hub
           LatLng(29.9792, 31.1342), // Plateau Gate 2
@@ -111,10 +136,13 @@ class ShiftHistoryService extends ChangeNotifier {
     required String driverName,
     required LatLng coordinate,
   }) {
-    final index = _records.indexWhere((r) => r.driverId == driverId && r.isActive);
+    final index = _records.indexWhere(
+      (r) => r.driverId == driverId && r.isActive,
+    );
     if (index != -1) {
       final existing = _records[index];
-      final updatedPoints = List<LatLng>.from(existing.routePoints)..add(coordinate);
+      final updatedPoints = List<LatLng>.from(existing.routePoints)
+        ..add(coordinate);
       double extraDist = 0.0;
       if (existing.routePoints.isNotEmpty) {
         final last = existing.routePoints.last;
@@ -168,7 +196,9 @@ class ShiftHistoryService extends ChangeNotifier {
 
   /// Ends an active shift record
   void endShift(String driverId) {
-    final index = _records.indexWhere((r) => r.driverId == driverId && r.isActive);
+    final index = _records.indexWhere(
+      (r) => r.driverId == driverId && r.isActive,
+    );
     if (index != -1) {
       final existing = _records[index];
       _records[index] = ShiftRecordEntity(

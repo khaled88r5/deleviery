@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/di/injection_container.dart';
@@ -51,15 +52,24 @@ class DriverOrderDetailScreen extends StatelessWidget {
             CustomCard(
               padding: const EdgeInsets.all(18),
               backgroundColor: AppColors.surfaceLightBlue,
-              border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3)),
+              border: Border.all(
+                color: AppColors.primaryLight.withValues(alpha: 0.3),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.navigation_rounded, color: AppColors.primary, size: 24),
+                      const Icon(
+                        Icons.navigation_rounded,
+                        color: AppColors.primary,
+                        size: 24,
+                      ),
                       const SizedBox(width: 10),
-                      Text('الملاحة وعنوان التسليم', style: AppTypography.titleMedium),
+                      Text(
+                        'الملاحة وعنوان التسليم',
+                        style: AppTypography.titleMedium,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -83,7 +93,8 @@ class DriverOrderDetailScreen extends StatelessWidget {
                         child: CustomButton(
                           text: 'اتصال بالعميل',
                           icon: Icons.phone_rounded,
-                          onPressed: () => shift.callCustomer(currentOrder.customerPhone),
+                          onPressed: () =>
+                              shift.callCustomer(currentOrder.customerPhone),
                           variant: ButtonVariant.outline,
                         ),
                       ),
@@ -100,22 +111,30 @@ class DriverOrderDetailScreen extends StatelessWidget {
                     onPressed: () async {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('جاري حساب موقعك الحالي والمسافة لفتح واتساب...'),
+                          content: Text(
+                            'جاري حساب موقعك الحالي والمسافة لفتح واتساب...',
+                          ),
                           duration: Duration(seconds: 2),
                         ),
                       );
                       final driverPos = await shift.getFreshestLocation();
-                      final custPos = LatLng(currentOrder.destinationLat, currentOrder.destinationLng);
-                      final result = await sl<WhatsAppNotificationService>().notifyCustomerViaWhatsApp(
-                        recipientPhone: currentOrder.customerPhone,
-                        orderNumber: currentOrder.trackingNumber,
-                        driverLocation: driverPos,
-                        customerLocation: custPos,
+                      final custPos = LatLng(
+                        currentOrder.destinationLat,
+                        currentOrder.destinationLng,
                       );
+                      final result = await sl<WhatsAppNotificationService>()
+                          .notifyCustomerViaWhatsApp(
+                            recipientPhone: currentOrder.customerPhone,
+                            orderNumber: currentOrder.trackingNumber,
+                            driverLocation: driverPos,
+                            customerLocation: custPos,
+                          );
                       if (!result.success && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text(result.errorMessage ?? 'تعذر فتح تطبيق واتساب'),
+                            content: Text(
+                              result.errorMessage ?? 'تعذر فتح تطبيق واتساب',
+                            ),
                             backgroundColor: AppColors.error,
                           ),
                         );
@@ -135,7 +154,11 @@ class DriverOrderDetailScreen extends StatelessWidget {
                 border: Border.all(color: const Color(0xFFFDE68A)),
                 child: Row(
                   children: [
-                    const Icon(Icons.payments_rounded, color: Color(0xFFD97706), size: 24),
+                    const Icon(
+                      Icons.payments_rounded,
+                      color: Color(0xFFD97706),
+                      size: 24,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -143,11 +166,17 @@ class DriverOrderDetailScreen extends StatelessWidget {
                         children: [
                           const Text(
                             'تحصيل نقدي مطلوب (COD)',
-                            style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF92400E),
+                            ),
                           ),
                           Text(
                             'يرجى تحصيل ${Formatters.formatCurrency(currentOrder.codAmount)} نقداً أو تحويل إلكتروني عند التسليم.',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF92400E),
+                            ),
                           ),
                         ],
                       ),
@@ -223,9 +252,18 @@ class DriverOrderDetailScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 20),
+                        const Icon(
+                          Icons.verified_rounded,
+                          color: Color(0xFF16A34A),
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
-                        Text('إثبات التسليم والتحصيل (POD)', style: AppTypography.titleMedium.copyWith(color: const Color(0xFF15803D))),
+                        Text(
+                          'إثبات التسليم والتحصيل (POD)',
+                          style: AppTypography.titleMedium.copyWith(
+                            color: const Color(0xFF15803D),
+                          ),
+                        ),
                       ],
                     ),
                     const Divider(height: 20),
@@ -234,7 +272,8 @@ class DriverOrderDetailScreen extends StatelessWidget {
                       label: 'طريقة الدفع',
                       value: currentOrder.paymentMethodArabicLabel,
                     ),
-                    if (currentOrder.driverNotes != null && currentOrder.driverNotes!.isNotEmpty) ...[
+                    if (currentOrder.driverNotes != null &&
+                        currentOrder.driverNotes!.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       _buildDetailRow(
                         icon: Icons.comment_rounded,
@@ -283,62 +322,40 @@ class DriverOrderDetailScreen extends StatelessWidget {
           child: CustomButton(
             text: currentOrder.isDelivered
                 ? 'تم تسليم الطلب بنجاح ✓'
-                : (currentOrder.isFailed ? 'تعذر تسليم الطلب' : 'تحديث حالة التوصيل والتسليم'),
-            icon: currentOrder.isDelivered ? Icons.check_circle_rounded : Icons.edit_note_rounded,
+                : (currentOrder.isFailed
+                      ? 'تعذر تسليم الطلب'
+                      : 'تحديث حالة التوصيل والتسليم'),
+            icon: currentOrder.isDelivered
+                ? Icons.check_circle_rounded
+                : Icons.edit_note_rounded,
             height: 48,
             isLoading: shift.isUpdatingStatus,
-            variant: currentOrder.isDelivered ? ButtonVariant.secondary : ButtonVariant.primary,
+            variant: currentOrder.isDelivered
+                ? ButtonVariant.secondary
+                : ButtonVariant.primary,
             onPressed: currentOrder.isDelivered
                 ? null
                 : () {
                     DeliveryStatusActionSheet.show(
                       context,
                       order: currentOrder,
-                      onMarkPickedUp: () async {
-                        final ok = await shift.markOrderPickedUp(currentOrder.id);
-                        if (ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Order ${currentOrder.trackingNumber} is now In Transit'),
-                              backgroundColor: AppColors.statusPickedUp,
-                            ),
-                          );
-                        }
-                      },
-                      onMarkDelivered: () async {
-                        await shift.markOrderDelivered(currentOrder.id);
-                      },
-                      onMarkDeliveredWithPod: ({
-                        required PaymentMethod paymentMethod,
-                        String? podReceiptUrl,
-                        String? driverNotes,
-                      }) async {
-                        final ok = await shift.markOrderDelivered(
-                          currentOrder.id,
-                          paymentMethod: paymentMethod,
-                          podReceiptUrl: podReceiptUrl,
-                          driverNotes: driverNotes,
-                        );
-                        if (ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('تم تأكيد تسليم ${currentOrder.trackingNumber} بنجاح (${currentOrder.paymentMethodArabicLabel})!'),
-                              backgroundColor: AppColors.statusDelivered,
-                            ),
-                          );
-                        }
-                      },
-                      onMarkFailed: (reason) async {
-                        final ok = await shift.markOrderFailed(currentOrder.id, reason);
-                        if (ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Order ${currentOrder.trackingNumber} marked as Failed'),
-                              backgroundColor: AppColors.statusFailed,
-                            ),
-                          );
-                        }
-                      },
+                      onMarkPickedUp: () =>
+                          shift.markOrderPickedUp(currentOrder.id),
+                      onMarkDelivered: () =>
+                          shift.markOrderDelivered(currentOrder.id),
+                      onMarkDeliveredWithPod:
+                          ({
+                            required paymentMethod,
+                            podReceiptUrl,
+                            driverNotes,
+                          }) => shift.markOrderDelivered(
+                            currentOrder.id,
+                            paymentMethod: paymentMethod,
+                            podReceiptUrl: podReceiptUrl,
+                            driverNotes: driverNotes,
+                          ),
+                      onMarkFailed: (reason) =>
+                          shift.markOrderFailed(currentOrder.id, reason),
                     );
                   },
           ),
@@ -361,9 +378,19 @@ class DriverOrderDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: AppTypography.bodySmall.copyWith(color: AppColors.textMuted)),
+              Text(
+                label,
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(value, style: AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w500)),
+              Text(
+                value,
+                style: AppTypography.bodyLarge.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
@@ -11,18 +12,19 @@ class NotificationsSheet extends StatelessWidget {
   final bool isAdmin;
   final String? driverId;
 
-  const NotificationsSheet({
-    super.key,
-    required this.isAdmin,
-    this.driverId,
-  });
+  const NotificationsSheet({super.key, required this.isAdmin, this.driverId});
 
-  static Future<void> show(BuildContext context, {required bool isAdmin, String? driverId}) {
+  static Future<void> show(
+    BuildContext context, {
+    required bool isAdmin,
+    String? driverId,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => NotificationsSheet(isAdmin: isAdmin, driverId: driverId),
+      builder: (context) =>
+          NotificationsSheet(isAdmin: isAdmin, driverId: driverId),
     );
   }
 
@@ -70,23 +72,36 @@ class NotificationsSheet extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.notifications_active_rounded, color: AppColors.primary, size: 24),
+                  const Icon(
+                    Icons.notifications_active_rounded,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'الإشعارات (${items.length})',
-                    style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+                    style: AppTypography.titleLarge.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   if (unreadCount > 0) ...[
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.error,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         '$unreadCount جديد',
-                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
@@ -101,21 +116,35 @@ class NotificationsSheet extends StatelessWidget {
                       notifProvider.markAllAsReadForDriver(driverId!);
                     }
                   },
-                  child: const Text('تحديد الكل كمقروء', style: TextStyle(fontSize: 12)),
+                  child: const Text(
+                    'تحديد الكل كمقروء',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
             ],
           ),
           const SizedBox(height: 8),
 
           Expanded(
-            child: items.isEmpty
+            child: notifProvider.error != null
+                ? Center(child: Text(notifProvider.error!))
+                : notifProvider.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
                 ? const Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.notifications_off_outlined, size: 48, color: AppColors.textMuted),
+                        Icon(
+                          Icons.notifications_off_outlined,
+                          size: 48,
+                          color: AppColors.textMuted,
+                        ),
                         SizedBox(height: 8),
-                        Text('لا توجد إشعارات جديدة حالياً', style: TextStyle(color: AppColors.textSecondary)),
+                        Text(
+                          'لا توجد إشعارات جديدة حالياً',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
                       ],
                     ),
                   )
@@ -125,14 +154,21 @@ class NotificationsSheet extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final item = items[index];
                       return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 6,
+                          horizontal: 4,
+                        ),
                         leading: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
                             color: _getBgColor(item.type),
                             shape: BoxShape.circle,
                           ),
-                          child: Icon(_getIcon(item.type), color: _getIconColor(item.type), size: 20),
+                          child: Icon(
+                            _getIcon(item.type),
+                            color: _getIconColor(item.type),
+                            size: 20,
+                          ),
                         ),
                         title: Row(
                           children: [
@@ -140,7 +176,9 @@ class NotificationsSheet extends StatelessWidget {
                               child: Text(
                                 item.title,
                                 style: TextStyle(
-                                  fontWeight: item.isRead ? FontWeight.w600 : FontWeight.w800,
+                                  fontWeight: item.isRead
+                                      ? FontWeight.w600
+                                      : FontWeight.w800,
                                   fontSize: 14,
                                   color: AppColors.textPrimary,
                                 ),
@@ -165,13 +203,18 @@ class NotificationsSheet extends StatelessWidget {
                               item.message,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: item.isRead ? AppColors.textSecondary : AppColors.textPrimary,
+                                color: item.isRead
+                                    ? AppColors.textSecondary
+                                    : AppColors.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               timeFormatter.format(item.timestamp),
-                              style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.textMuted,
+                              ),
                             ),
                           ],
                         ),
@@ -181,7 +224,8 @@ class NotificationsSheet extends StatelessWidget {
                             Navigator.of(context).pop();
                             Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => OrderDetailScreen(orderId: item.orderId!),
+                                builder: (_) =>
+                                    OrderDetailScreen(orderId: item.orderId!),
                               ),
                             );
                           }

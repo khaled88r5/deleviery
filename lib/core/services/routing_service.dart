@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
 import '../utils/geo_calculator.dart';
 
 class RouteResult {
@@ -13,6 +15,11 @@ class RouteResult {
   final bool isTrafficAware;
   final String estimateType;
 
+  /// True only when [routeGeometry] is a real street-level polyline returned by
+  /// a routing engine. False means the numbers are a straight-line estimate and
+  /// the map must not draw the geometry as if it were a road.
+  final bool isRealRoad;
+
   const RouteResult({
     required this.distanceMeters,
     required this.durationSeconds,
@@ -20,6 +27,7 @@ class RouteResult {
     required this.estimatedArrivalTime,
     this.isTrafficAware = false,
     required this.estimateType,
+    this.isRealRoad = true,
   });
 
   double get distanceKm => distanceMeters / 1000.0;
@@ -51,8 +59,9 @@ abstract class RoutingService {
   });
 }
 
-/// Helper that generates authentic street-following road geometry (Manhattan city grid with rounded corner turns)
-/// Used as an offline/failure fallback so polylines NEVER render as straight diagonal lines.
+/// Helper that generates a synthetic street-like geometry for offline demos and
+/// tests only. It is NOT real road data and must never be drawn on the map as a
+/// driving route.
 List<LatLng> generateRealisticUrbanRoadGeometry(LatLng start, LatLng end) {
   final straightKm = GeoCalculator.distanceBetweenKm(
     start.latitude,
@@ -67,22 +76,18 @@ List<LatLng> generateRealisticUrbanRoadGeometry(LatLng start, LatLng end) {
 
   final points = <LatLng>[start];
 
-  // Divide path into 2 primary street corridors with a realistic intersection turn
   final deltaLat = end.latitude - start.latitude;
   final deltaLng = end.longitude - start.longitude;
 
-  // Primary street intersection point (e.g. 55% lat, 45% lng)
   final cornerLat = start.latitude + (deltaLat * 0.65);
   final cornerLng = start.longitude + (deltaLng * 0.35);
 
-  // Intermediate point approaching intersection
   final approach1 = LatLng(
     start.latitude + (deltaLat * 0.25),
     start.longitude + (deltaLng * 0.12),
   );
   points.add(approach1);
 
-  // Corner entry and exit points for curved fillet turn
   final cornerEntry = LatLng(
     start.latitude + (deltaLat * 0.58),
     start.longitude + (deltaLng * 0.30),
@@ -93,20 +98,20 @@ List<LatLng> generateRealisticUrbanRoadGeometry(LatLng start, LatLng end) {
     start.longitude + (deltaLng * 0.45),
   );
 
-  // Smooth quadratic Bezier fillet across the street intersection corner
   const cornerSteps = 6;
   for (int step = 0; step <= cornerSteps; step++) {
     final t = step / cornerSteps;
-    final bLat = (1 - t) * (1 - t) * cornerEntry.latitude +
+    final bLat =
+        (1 - t) * (1 - t) * cornerEntry.latitude +
         2 * (1 - t) * t * cornerApex.latitude +
         t * t * cornerExit.latitude;
-    final bLng = (1 - t) * (1 - t) * cornerEntry.longitude +
+    final bLng =
+        (1 - t) * (1 - t) * cornerEntry.longitude +
         2 * (1 - t) * t * cornerApex.longitude +
         t * t * cornerExit.longitude;
     points.add(LatLng(bLat, bLng));
   }
 
-  // Second avenue segment approaching destination block
   final approach2 = LatLng(
     start.latitude + (deltaLat * 0.88),
     start.longitude + (deltaLng * 0.75),
@@ -117,15 +122,24 @@ List<LatLng> generateRealisticUrbanRoadGeometry(LatLng start, LatLng end) {
   return points;
 }
 
-/// Production Routing Service using Open Source Routing Machine (OSRM) driving API
-/// Retrieves exact real-world street polylines, turns, roundabouts, and bridges.
-/// Automatically falls back to smart urban grid routing if offline or on timeout.
+/// Routing service backed by public OSRM instances.
+///
+/// When the routing service is unavailable, the result is marked [RouteResult.isRealRoad] = false so the UI can show
+/// an honest estimate instead of a fake street line.
 class OsrmRoutingService implements RoutingService {
   final http.Client _client;
   final Map<String, RouteResult> _cache = {};
-  static const Duration _timeout = Duration(milliseconds: 3500);
+  final Map<String, Future<RouteResult>> _inFlight = {};
+
+  static const Duration _timeout = Duration(milliseconds: 5000);
   static const double _urbanRoadDetourFactor = 1.28;
   static const double _averageCourierSpeedKmh = 32.0;
+  static const int _maxCacheEntries = 120;
+
+  /// Public OSRM endpoints, tried in order.
+  static const List<String> _hosts = [
+    'https://router.project-osrm.org/route/v1/driving',
+  ];
 
   OsrmRoutingService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -133,7 +147,7 @@ class OsrmRoutingService implements RoutingService {
   Future<RouteResult> getRoute({
     required LatLng origin,
     required LatLng destination,
-  }) async {
+  }) {
     final straightLineKm = GeoCalculator.distanceBetweenKm(
       origin.latitude,
       origin.longitude,
@@ -142,88 +156,44 @@ class OsrmRoutingService implements RoutingService {
     );
 
     if (straightLineKm < 0.01) {
-      return RouteResult(
-        distanceMeters: 0,
-        durationSeconds: 0,
-        routeGeometry: [origin, destination],
-        estimatedArrivalTime: DateTime.now(),
-        estimateType: 'Arrived at Destination',
+      return Future.value(
+        RouteResult(
+          distanceMeters: 0,
+          durationSeconds: 0,
+          routeGeometry: const [],
+          estimatedArrivalTime: DateTime.now(),
+          estimateType: 'Arrived at Destination',
+        ),
       );
     }
 
-    final cacheKey =
-        '${origin.latitude.toStringAsFixed(4)},${origin.longitude.toStringAsFixed(4)}-${destination.latitude.toStringAsFixed(4)},${destination.longitude.toStringAsFixed(4)}';
-    if (_cache.containsKey(cacheKey)) {
-      return _cache[cacheKey]!;
-    }
+    // Snap the origin to ~100 m so a moving driver reuses the same road geometry
+    // instead of hammering the routing service on every GPS fix.
+    final cacheKey = '${_snap(origin, 3)}>${_snap(destination, 4)}';
+    final cached = _cache[cacheKey];
+    if (cached != null) return Future.value(cached);
 
-    try {
-      final url = Uri.parse(
-        'https://router.project-osrm.org/route/v1/driving/'
-        '${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}'
-        '?overview=full&geometries=geojson',
-      );
+    final pending = _inFlight[cacheKey];
+    if (pending != null) return pending;
 
-      final response = await _client.get(
-        url,
-        headers: {
-          'User-Agent': 'DelevieryDMS/1.0',
-          'Accept': 'application/json',
-        },
-      ).timeout(_timeout);
+    final future =
+        _requestRoute(
+              coords: [
+                '${origin.longitude},${origin.latitude}',
+                '${destination.longitude},${destination.latitude}',
+              ],
+              estimateType: 'OSRM Real Road Network',
+            )
+            .then((result) {
+              if (result.isRealRoad) _store(cacheKey, result);
+              return result;
+            })
+            .whenComplete(() {
+              _inFlight.remove(cacheKey);
+            });
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['code'] == 'Ok' && data['routes'] is List && (data['routes'] as List).isNotEmpty) {
-          final firstRoute = data['routes'][0];
-          final distanceMeters = (firstRoute['distance'] as num).toDouble();
-          final durationSeconds = math.max(60, (firstRoute['duration'] as num).round());
-          final rawCoords = firstRoute['geometry']['coordinates'] as List;
-
-          final geometry = rawCoords.map<LatLng>((c) {
-            final lng = (c[0] as num).toDouble();
-            final lat = (c[1] as num).toDouble();
-            return LatLng(lat, lng);
-          }).toList();
-
-          if (geometry.length < 2) {
-            geometry.insert(0, origin);
-            geometry.add(destination);
-          }
-
-          final result = RouteResult(
-            distanceMeters: distanceMeters,
-            durationSeconds: durationSeconds,
-            routeGeometry: geometry,
-            estimatedArrivalTime: DateTime.now().add(Duration(seconds: durationSeconds)),
-            isTrafficAware: false,
-            estimateType: 'OSRM Real Road Network',
-          );
-          _saveToCache(cacheKey, result);
-          return result;
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ OSRM routing network failed, falling back to smart urban street-turn generator: $e');
-    }
-
-    // Offline / Network Fallback
-    final roadDistanceKm = straightLineKm * _urbanRoadDetourFactor;
-    final distanceMeters = roadDistanceKm * 1000;
-    final hours = roadDistanceKm / _averageCourierSpeedKmh;
-    final durationSeconds = math.max(60, (hours * 3600).round());
-    final geometry = generateRealisticUrbanRoadGeometry(origin, destination);
-
-    final fallback = RouteResult(
-      distanceMeters: distanceMeters,
-      durationSeconds: durationSeconds,
-      routeGeometry: geometry,
-      estimatedArrivalTime: DateTime.now().add(Duration(seconds: durationSeconds)),
-      isTrafficAware: false,
-      estimateType: 'Urban Street-Turn Grid Model',
-    );
-    _saveToCache(cacheKey, fallback);
-    return fallback;
+    _inFlight[cacheKey] = future;
+    return future;
   }
 
   @override
@@ -235,90 +205,160 @@ class OsrmRoutingService implements RoutingService {
       return getRoute(origin: origin, destination: origin);
     }
 
-    // Attempt OSRM multi-stop driving route
-    if (waypoints.length <= 25) {
+    final cacheKey =
+        'M|${_snap(origin, 3)}|${waypoints.map((w) => _snap(w, 4)).join('|')}';
+    final cached = _cache[cacheKey];
+    if (cached != null) return cached;
+
+    final stops = [origin, ...waypoints];
+    final geometry = <LatLng>[];
+    double distance = 0;
+    int duration = 0;
+    var complete = true;
+    // Bound requests: each contiguous chunk shares exactly one boundary point.
+    for (int first = 0; first + 1 < stops.length; first += 25) {
+      final last = math.min(stops.length, first + 26);
+      final chunk = await _requestRoute(
+        coords: stops
+            .sublist(first, last)
+            .map((p) => '${p.longitude},${p.latitude}')
+            .toList(),
+        estimateType: 'OSRM Multi-Stop Road Network',
+      );
+      distance += chunk.distanceMeters;
+      duration += chunk.durationSeconds;
+      if (!chunk.isRealRoad ||
+          (geometry.isNotEmpty && geometry.last != chunk.routeGeometry.first)) {
+        complete = false;
+      } else if (complete) {
+        geometry.addAll(chunk.routeGeometry.skip(geometry.isEmpty ? 0 : 1));
+      }
+    }
+    final result = RouteResult(
+      distanceMeters: distance,
+      durationSeconds: duration,
+      routeGeometry: complete ? geometry : const [],
+      estimatedArrivalTime: DateTime.now().add(Duration(seconds: duration)),
+      estimateType: complete
+          ? 'OSRM Multi-Stop Road Network'
+          : 'Multi-Stop Estimate',
+      isRealRoad: complete,
+    );
+    if (complete) _store(cacheKey, result);
+    return result;
+  }
+
+  Future<RouteResult> _requestRoute({
+    required List<String> coords,
+    required String estimateType,
+  }) async {
+    final path = coords.join(';');
+    for (final host in _hosts) {
       try {
-        final coords = [
-          '${origin.longitude},${origin.latitude}',
-          ...waypoints.map((w) => '${w.longitude},${w.latitude}'),
-        ].join(';');
-
         final url = Uri.parse(
-          'https://router.project-osrm.org/route/v1/driving/$coords?overview=full&geometries=geojson',
+          '$host/$path?overview=full&geometries=geojson&alternatives=false',
         );
+        final response = await _client
+            .get(
+              url,
+              headers: {
+                'User-Agent': 'DelevieryDMS/1.0 (delivery dispatch app)',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(_timeout);
 
-        final response = await _client.get(
-          url,
-          headers: {
-            'User-Agent': 'DelevieryDMS/1.0',
-            'Accept': 'application/json',
-          },
-        ).timeout(_timeout * 2);
-
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          if (data['code'] == 'Ok' && data['routes'] is List && (data['routes'] as List).isNotEmpty) {
-            final firstRoute = data['routes'][0];
-            final distanceMeters = (firstRoute['distance'] as num).toDouble();
-            final durationSeconds = math.max(60, (firstRoute['duration'] as num).round());
-            final rawCoords = firstRoute['geometry']['coordinates'] as List;
-
-            final geometry = rawCoords.map<LatLng>((c) {
-              final lng = (c[0] as num).toDouble();
-              final lat = (c[1] as num).toDouble();
-              return LatLng(lat, lng);
-            }).toList();
-
-            return RouteResult(
-              distanceMeters: distanceMeters,
-              durationSeconds: durationSeconds,
-              routeGeometry: geometry,
-              estimatedArrivalTime: DateTime.now().add(Duration(seconds: durationSeconds)),
-              isTrafficAware: false,
-              estimateType: 'OSRM Multi-Stop Road Network',
-            );
-          }
+        if (response.statusCode == 429) {
+          debugPrint('OSRM rate limited');
+          continue;
         }
+        if (response.statusCode != 200) {
+          debugPrint('OSRM ${response.statusCode} on $host, trying next host');
+          continue;
+        }
+
+        final data = jsonDecode(response.body);
+        if (data is! Map || data['code'] != 'Ok') {
+          debugPrint(
+            'OSRM bad payload from $host: ${data is Map ? data['code'] : data}',
+          );
+          continue;
+        }
+        final routes = data['routes'];
+        if (routes is! List || routes.isEmpty) continue;
+
+        final firstRoute = routes.first as Map;
+        final distanceMeters = (firstRoute['distance'] as num).toDouble();
+        final durationSeconds = math.max(
+          60,
+          (firstRoute['duration'] as num).round(),
+        );
+        final rawCoords = firstRoute['geometry']['coordinates'] as List;
+
+        final geometry = rawCoords.map<LatLng>((c) {
+          final lng = (c[0] as num).toDouble();
+          final lat = (c[1] as num).toDouble();
+          return LatLng(lat, lng);
+        }).toList();
+
+        if (geometry.length < 2) continue;
+
+        return RouteResult(
+          distanceMeters: distanceMeters,
+          durationSeconds: durationSeconds,
+          routeGeometry: geometry,
+          estimatedArrivalTime: DateTime.now().add(
+            Duration(seconds: durationSeconds),
+          ),
+          isTrafficAware: false,
+          estimateType: estimateType,
+          isRealRoad: true,
+        );
       } catch (e) {
-        debugPrint('⚠️ OSRM multi-stop failed, computing via individual legs: $e');
+        debugPrint('OSRM request failed');
       }
     }
 
-    // Fallback: Leg-by-leg road computation
-    double totalDistanceMeters = 0;
-    int totalDurationSeconds = 0;
-    List<LatLng> allGeometry = [origin];
-    LatLng current = origin;
-
-    for (final stop in waypoints) {
-      final leg = await getRoute(origin: current, destination: stop);
-      totalDistanceMeters += leg.distanceMeters;
-      totalDurationSeconds += leg.durationSeconds;
-      if (leg.routeGeometry.isNotEmpty) {
-        allGeometry.addAll(leg.routeGeometry.skip(1));
-      }
-      current = stop;
-    }
+    // Keep the numerical estimate, but never draw a guessed road.
+    final first = coords.first.split(',');
+    final last = coords.last.split(',');
+    final origin = LatLng(double.parse(first[1]), double.parse(first[0]));
+    final destination = LatLng(double.parse(last[1]), double.parse(last[0]));
+    final straightLineKm = GeoCalculator.distanceBetweenKm(
+      origin.latitude,
+      origin.longitude,
+      destination.latitude,
+      destination.longitude,
+    );
+    final roadDistanceKm = straightLineKm * _urbanRoadDetourFactor;
+    final hours = roadDistanceKm / _averageCourierSpeedKmh;
 
     return RouteResult(
-      distanceMeters: totalDistanceMeters,
-      durationSeconds: totalDurationSeconds,
-      routeGeometry: allGeometry,
-      estimatedArrivalTime: DateTime.now().add(Duration(seconds: totalDurationSeconds)),
+      distanceMeters: roadDistanceKm * 1000,
+      durationSeconds: math.max(60, (hours * 3600).round()),
+      routeGeometry: const [],
+      estimatedArrivalTime: DateTime.now().add(
+        Duration(seconds: math.max(60, (hours * 3600).round())),
+      ),
       isTrafficAware: false,
-      estimateType: 'Multi-Stop Urban Street Model',
+      estimateType: 'Direct estimate (routing unavailable)',
+      isRealRoad: false,
     );
   }
 
-  void _saveToCache(String key, RouteResult result) {
-    if (_cache.length > 100) {
+  void _store(String key, RouteResult result) {
+    if (_cache.length >= _maxCacheEntries) {
       _cache.remove(_cache.keys.first);
     }
     _cache[key] = result;
   }
+
+  String _snap(LatLng p, int decimals) =>
+      '${p.latitude.toStringAsFixed(decimals)},${p.longitude.toStringAsFixed(decimals)}';
 }
 
-/// Backward-compatible Mock Routing Service simulating realistic urban road navigation
+/// Offline routing used by tests and demo builds. Produces a synthetic
+/// street-like geometry, never used by the production wiring.
 class MockRoutingService implements RoutingService {
   static const double _urbanRoadDetourFactor = 1.28;
   static const double _averageCourierSpeedKmh = 32.0;
@@ -352,6 +392,7 @@ class MockRoutingService implements RoutingService {
       estimatedArrivalTime: arrivalTime,
       isTrafficAware: false,
       estimateType: 'Road Network Model (32 km/h Urban Avg)',
+      isRealRoad: false,
     );
   }
 
@@ -366,7 +407,7 @@ class MockRoutingService implements RoutingService {
 
     double totalDistanceMeters = 0;
     int totalDurationSeconds = 0;
-    List<LatLng> allGeometry = [origin];
+    final allGeometry = <LatLng>[origin];
     LatLng current = origin;
 
     for (final stop in waypoints) {
@@ -383,9 +424,12 @@ class MockRoutingService implements RoutingService {
       distanceMeters: totalDistanceMeters,
       durationSeconds: totalDurationSeconds,
       routeGeometry: allGeometry,
-      estimatedArrivalTime: DateTime.now().add(Duration(seconds: totalDurationSeconds)),
+      estimatedArrivalTime: DateTime.now().add(
+        Duration(seconds: totalDurationSeconds),
+      ),
       isTrafficAware: false,
       estimateType: 'Multi-Stop Urban Route Model',
+      isRealRoad: false,
     );
   }
 }

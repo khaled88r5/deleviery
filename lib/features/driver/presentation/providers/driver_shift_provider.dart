@@ -1,19 +1,20 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+
+import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../../../../core/di/injection_container.dart';
-import '../../../../core/services/live_location_sync_service.dart';
+import '../../../../core/services/driver_location_service.dart';
 import '../../../../core/services/location_service.dart';
 import '../../../../core/services/navigation_service.dart';
 import '../../../../core/services/shift_history_service.dart';
 import '../../../../core/services/stationary_detection_service.dart';
-import '../../../drivers/data/models/driver_model.dart';
 import '../../../drivers/domain/entities/driver_entity.dart';
 import '../../../drivers/domain/repositories/driver_repository.dart';
 import '../../../orders/domain/entities/order_entity.dart';
 import '../../../orders/presentation/providers/order_provider.dart';
 
-class DriverShiftProvider extends ChangeNotifier {
+class DriverShiftProvider extends ChangeNotifier with WidgetsBindingObserver {
   final LocationService locationService;
   final DriverRepository driverRepository;
   OrderProvider orderProvider;
@@ -26,6 +27,7 @@ class DriverShiftProvider extends ChangeNotifier {
 
   double? _currentLat;
   double? _currentLng;
+  DateTime? _lastRealFix;
   StreamSubscription<LocationCoordinate>? _locationSub;
 
   bool _isUpdatingStatus = false;
@@ -39,7 +41,9 @@ class DriverShiftProvider extends ChangeNotifier {
     required this.locationService,
     required this.driverRepository,
     required this.orderProvider,
-  });
+  }) {
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   bool get isUpdatingStatus => _isUpdatingStatus;
   String? get statusError => _statusError;
@@ -50,6 +54,17 @@ class DriverShiftProvider extends ChangeNotifier {
   double get currentLat => _currentLat ?? _driver?.currentLatitude ?? 30.0385;
   double get currentLng => _currentLng ?? _driver?.currentLongitude ?? 31.2115;
   bool get isTracking => locationService.isTracking;
+  bool get hasRecentFix =>
+      _lastRealFix != null &&
+      DateTime.now().difference(_lastRealFix!) < const Duration(minutes: 3);
+
+  void _setFix(LocationCoordinate fix) {
+    if (!fix.isRealGps) return;
+    if (_lastRealFix?.isAfter(fix.timestamp) ?? false) return;
+    _currentLat = fix.latitude;
+    _currentLng = fix.longitude;
+    _lastRealFix = fix.timestamp;
+  }
 
   bool get hasLocationPermission => _hasLocationPermission;
   bool get isLocationServiceEnabled => _isLocationServiceEnabled;
@@ -62,7 +77,9 @@ class DriverShiftProvider extends ChangeNotifier {
 
   List<OrderEntity> get myOrders {
     if (_driver == null) return [];
-    return orderProvider.orders.where((o) => o.assignedDriverId == _driver!.id).toList();
+    return orderProvider.orders
+        .where((o) => o.assignedDriverId == _driver!.id)
+        .toList();
   }
 
   List<OrderEntity> get myActiveOrders {
@@ -78,6 +95,7 @@ class DriverShiftProvider extends ChangeNotifier {
     _isOnShift = driver.status == DriverStatus.onShift;
     _currentLat = driver.currentLatitude;
     _currentLng = driver.currentLongitude;
+    _lastRealFix = null;
 
     // Proactively fetch device location & check permissions
     _fetchInitialDeviceLocation();
@@ -110,22 +128,12 @@ class DriverShiftProvider extends ChangeNotifier {
       if (_hasLocationPermission && _isLocationServiceEnabled) {
         _isLocating = true;
         notifyListeners();
-        final coord = await locationService.getCurrentLocation(forceRefresh: true);
+        final coord = await locationService.getCurrentLocation(
+          forceRefresh: true,
+        );
         if (coord != null) {
-          _currentLat = coord.latitude;
-          _currentLng = coord.longitude;
-          if (_driver != null) {
-            await driverRepository.updateDriverLocation(_driver!.id, coord.latitude, coord.longitude);
-            if (sl.isRegistered<LiveLocationSyncService>()) {
-              sl<LiveLocationSyncService>().broadcastLocation(
-                driverId: _driver!.id,
-                driverName: _driver!.name,
-                lat: coord.latitude,
-                lng: coord.longitude,
-                status: _driver!.status.name,
-              );
-            }
-          }
+          _setFix(coord);
+          _publish(coord);
         }
       }
     } catch (e) {
@@ -138,13 +146,12 @@ class DriverShiftProvider extends ChangeNotifier {
 
   Future<LatLng> getFreshestLocation() async {
     try {
-      final coord = await locationService.getCurrentLocation(forceRefresh: true);
+      final coord = await locationService.getCurrentLocation(
+        forceRefresh: true,
+      );
       if (coord != null) {
-        _currentLat = coord.latitude;
-        _currentLng = coord.longitude;
-        if (_driver != null) {
-          await driverRepository.updateDriverLocation(_driver!.id, coord.latitude, coord.longitude);
-        }
+        _setFix(coord);
+        _publish(coord);
         notifyListeners();
         return LatLng(coord.latitude, coord.longitude);
       }
@@ -184,15 +191,25 @@ class DriverShiftProvider extends ChangeNotifier {
     _isLocationServiceEnabled = enabled;
 
     if (granted && enabled) {
-      final coord = await locationService.getCurrentLocation(forceRefresh: true);
+      final coord = await locationService.getCurrentLocation(
+        forceRefresh: true,
+      );
       if (coord != null) {
-        _currentLat = coord.latitude;
-        _currentLng = coord.longitude;
+        _setFix(coord);
       }
     }
 
+    if (!granted || !enabled) {
+      _statusError = "فعّل الموقع واسمح باستخدامه قبل بدء الشيفت.";
+      notifyListeners();
+      return false;
+    }
+
     // 2. Update status in repository
-    final result = await driverRepository.setDriverStatus(_driver!.id, DriverStatus.onShift);
+    final result = await driverRepository.setDriverStatus(
+      _driver!.id,
+      DriverStatus.onShift,
+    );
     return result.fold(
       onSuccess: (_) {
         _isOnShift = true;
@@ -240,7 +257,10 @@ class DriverShiftProvider extends ChangeNotifier {
   Future<bool> endShift() async {
     if (_driver == null) return false;
 
-    final result = await driverRepository.setDriverStatus(_driver!.id, DriverStatus.offDuty);
+    final result = await driverRepository.setDriverStatus(
+      _driver!.id,
+      DriverStatus.offDuty,
+    );
     return result.fold(
       onSuccess: (_) {
         _isOnShift = false;
@@ -250,6 +270,9 @@ class DriverShiftProvider extends ChangeNotifier {
         _shiftDuration = Duration.zero;
 
         _stopLiveTracking();
+        if (sl.isRegistered<DriverLocationService>()) {
+          unawaited(sl<DriverLocationService>().clearDriver(_driver!.id));
+        }
 
         // Record shift end in history service
         if (sl.isRegistered<ShiftHistoryService>() && _driver != null) {
@@ -303,22 +326,11 @@ class DriverShiftProvider extends ChangeNotifier {
           )
         : null;
 
-    locationService.startTracking(simulatedBase: base);
-
     _locationSub = locationService.locationStream.listen((coord) {
-      _currentLat = coord.latitude;
-      _currentLng = coord.longitude;
+      _setFix(coord);
       if (_driver != null) {
-        driverRepository.updateDriverLocation(_driver!.id, coord.latitude, coord.longitude);
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastLocation(
-            driverId: _driver!.id,
-            driverName: _driver!.name,
-            lat: coord.latitude,
-            lng: coord.longitude,
-            status: _driver!.status.name,
-          );
-        }
+        if (!_isOnShift || !coord.isRealGps) return;
+        _publish(coord);
         if (sl.isRegistered<StationaryDetectionService>()) {
           sl<StationaryDetectionService>().processDriverUpdate(
             driver: _driver!,
@@ -336,6 +348,51 @@ class DriverShiftProvider extends ChangeNotifier {
       }
       notifyListeners();
     });
+    locationService.startTracking(simulatedBase: base);
+  }
+
+  void _publish(LocationCoordinate coord) {
+    final driver = _driver;
+    if (!_isOnShift ||
+        driver == null ||
+        !coord.isRealGps ||
+        DateTime.now().difference(coord.timestamp) >
+            const Duration(seconds: 45) ||
+        !sl.isRegistered<DriverLocationService>()) {
+      return;
+    }
+    unawaited(
+      sl<DriverLocationService>().publishLocation(
+        driverId: driver.id,
+        latitude: coord.latitude,
+        longitude: coord.longitude,
+        capturedAt: coord.timestamp,
+        accuracy: coord.accuracy,
+        speed: coord.speed,
+        heading: coord.heading,
+      ),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isOnShift) {
+      unawaited(_resumeTracking());
+    }
+  }
+
+  Future<void> _resumeTracking() async {
+    final permitted = await locationService.checkPermission();
+    final enabled = await locationService.isLocationServiceEnabled();
+    if (!_isOnShift) return;
+    _hasLocationPermission = permitted;
+    _isLocationServiceEnabled = enabled;
+    if (!permitted || !enabled) {
+      _stopLiveTracking();
+    } else if (!locationService.isTracking) {
+      _startLiveTracking();
+    }
+    notifyListeners();
   }
 
   void _stopLiveTracking() {
@@ -367,9 +424,13 @@ class DriverShiftProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final success = await orderProvider.updateOrderStatus(orderId, OrderStatus.pickedUp);
+      final success = await orderProvider.updateOrderStatus(
+        orderId,
+        OrderStatus.pickedUp,
+      );
       if (!success) {
-        _statusError = orderProvider.errorMessage ?? 'Failed to update order status';
+        _statusError =
+            orderProvider.errorMessage ?? 'Failed to update order status';
       }
       return success;
     } catch (e) {
@@ -400,31 +461,9 @@ class DriverShiftProvider extends ChangeNotifier {
         podReceiptUrl: podReceiptUrl,
         driverNotes: driverNotes,
       );
-      if (success) {
-        if (_driver != null) {
-          final updatedCompleted = _driver!.totalDeliveriesCompleted + 1;
-          final updatedModel = DriverModel(
-            id: _driver!.id,
-            name: _driver!.name,
-            phone: _driver!.phone,
-            email: _driver!.email,
-            vehicleType: _driver!.vehicleType,
-            licensePlate: _driver!.licensePlate,
-            status: _driver!.status,
-            currentLatitude: _currentLat ?? _driver!.currentLatitude,
-            currentLongitude: _currentLng ?? _driver!.currentLongitude,
-            maxConcurrentOrders: _driver!.maxConcurrentOrders,
-            rating: _driver!.rating,
-            totalDeliveriesCompleted: updatedCompleted,
-            shiftStartedAt: _driver!.shiftStartedAt,
-            assignedZone: _driver!.assignedZone,
-            lastLocationUpdate: DateTime.now(),
-          );
-          _driver = updatedModel;
-          await driverRepository.updateDriver(updatedModel);
-        }
-      } else {
-        _statusError = orderProvider.errorMessage ?? 'Failed to mark order as delivered';
+      if (!success) {
+        _statusError =
+            orderProvider.errorMessage ?? 'Failed to mark order as delivered';
       }
       return success;
     } catch (e) {
@@ -443,9 +482,14 @@ class DriverShiftProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final success = await orderProvider.updateOrderStatus(orderId, OrderStatus.failed, failureReason: reason);
+      final success = await orderProvider.updateOrderStatus(
+        orderId,
+        OrderStatus.failed,
+        failureReason: reason,
+      );
       if (!success) {
-        _statusError = orderProvider.errorMessage ?? 'Failed to mark order as failed';
+        _statusError =
+            orderProvider.errorMessage ?? 'Failed to mark order as failed';
       }
       return success;
     } catch (e) {
@@ -471,6 +515,7 @@ class DriverShiftProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _shiftTimer?.cancel();
     _stopLiveTracking();
     super.dispose();

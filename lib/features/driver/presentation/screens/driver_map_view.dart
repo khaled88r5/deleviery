@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/di/injection_container.dart';
@@ -30,8 +31,6 @@ class _DriverMapViewState extends State<DriverMapView> {
   List<LatLng> _routePoints = [];
   List<LatLng> _fullDayRoutePoints = [];
   String? _routeDurationLabel;
-  String? _routedOrderId;
-  String? _lastFullDayKey;
 
   @override
   void initState() {
@@ -46,54 +45,97 @@ class _DriverMapViewState extends State<DriverMapView> {
     });
   }
 
-  void _updateRoute(LatLng driverPos, OrderEntity? targetOrder, List<OrderEntity> activeOrders) async {
-    // 1. Immediate Target Route
-    if (targetOrder == null) {
-      if (_routePoints.isNotEmpty) {
+  String? _fullKey;
+  String? _targetKey;
+  String? _targetIdentity;
+  String? _fullIdentity;
+
+  void _queueRoutes(
+    LatLng origin,
+    OrderEntity? target,
+    List<OrderEntity> active,
+    bool hasRecentFix,
+  ) {
+    final originKey =
+        '${origin.latitude.toStringAsFixed(3)},${origin.longitude.toStringAsFixed(3)}';
+    String key(OrderEntity o) =>
+        '${o.id}:${o.destinationLat},${o.destinationLng}';
+    final ready =
+        hasRecentFix && (origin.latitude != 0 || origin.longitude != 0);
+    final targetIdentity = !ready || target == null ? null : key(target);
+    final fullIdentity = !ready || active.length < 2
+        ? null
+        : active.map(key).join('|');
+    final targetKey = targetIdentity == null
+        ? null
+        : '$originKey|$targetIdentity';
+    final fullKey = fullIdentity == null ? null : '$originKey|$fullIdentity';
+    final targetChanged = targetKey != _targetKey;
+    final fullChanged = fullKey != _fullKey;
+    if (!targetChanged && !fullChanged) return;
+    _targetKey = targetKey;
+    _fullKey = fullKey;
+    final clearTarget = targetIdentity != _targetIdentity;
+    final clearFull = fullIdentity != _fullIdentity;
+    _targetIdentity = targetIdentity;
+    _fullIdentity = fullIdentity;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _targetKey != targetKey || _fullKey != fullKey) return;
+      if (clearTarget || clearFull) {
         setState(() {
-          _routePoints = [];
-          _routeDurationLabel = null;
-          _routedOrderId = null;
+          if (clearTarget) {
+            _routePoints = [];
+            _routeDurationLabel = null;
+          }
+          if (clearFull) _fullDayRoutePoints = [];
         });
       }
-    } else if (_routedOrderId != targetOrder.id || _routePoints.isEmpty) {
-      final targetPos = LatLng(targetOrder.destinationLat, targetOrder.destinationLng);
-      final route = await sl<RoutingService>().getRoute(
-        origin: driverPos,
-        destination: targetPos,
-      );
+      if (targetChanged && targetKey != null && target != null) {
+        _loadTarget(origin, target, targetKey);
+      }
+      if (fullChanged && fullKey != null) _loadFull(origin, active, fullKey);
+    });
+  }
 
-      if (mounted) {
-        setState(() {
-          _routePoints = route.polylineCoordinates;
-          _routeDurationLabel = route.formattedDuration;
-          _routedOrderId = targetOrder.id;
-        });
-      }
-    }
+  Future<void> _loadTarget(
+    LatLng origin,
+    OrderEntity target,
+    String key,
+  ) async {
+    final route = await sl<RoutingService>().getRoute(
+      origin: origin,
+      destination: LatLng(target.destinationLat, target.destinationLng),
+    );
+    if (!mounted || _targetKey != key) return;
+    setState(() {
+      _routePoints = route.isRealRoad ? route.routeGeometry : [];
+      _routeDurationLabel = route.isRealRoad
+          ? route.formattedDuration
+          : 'مسار الشوارع غير متاح';
+    });
+  }
 
-    // 2. Full Day Route (connects all active stops in sequence)
-    if (activeOrders.length >= 2) {
-      final fullDayKey =
-          '${driverPos.latitude.toStringAsFixed(3)},${driverPos.longitude.toStringAsFixed(3)}_${activeOrders.map((o) => o.id).join('-')}';
-      if (_lastFullDayKey != fullDayKey) {
-        _lastFullDayKey = fullDayKey;
-        final waypoints = activeOrders.map((o) => LatLng(o.destinationLat, o.destinationLng)).toList();
-        final fullRoute = await sl<RoutingService>().getMultiStopRoute(
-          origin: driverPos,
-          waypoints: waypoints,
-        );
-        if (mounted) {
-          setState(() {
-            _fullDayRoutePoints = fullRoute.polylineCoordinates;
-          });
-        }
-      }
-    } else {
-      if (_fullDayRoutePoints.isNotEmpty) {
-        setState(() => _fullDayRoutePoints = []);
-      }
-    }
+  Future<void> _loadFull(
+    LatLng origin,
+    List<OrderEntity> active,
+    String key,
+  ) async {
+    final route = await sl<RoutingService>().getMultiStopRoute(
+      origin: origin,
+      waypoints: active
+          .map((order) => LatLng(order.destinationLat, order.destinationLng))
+          .toList(),
+    );
+    if (!mounted || _fullKey != key) return;
+    setState(
+      () => _fullDayRoutePoints = route.isRealRoad ? route.routeGeometry : [],
+    );
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
   }
 
   void _fitAllStops(LatLng driverPos, List<OrderEntity> orders) {
@@ -120,16 +162,10 @@ class _DriverMapViewState extends State<DriverMapView> {
       if (p.longitude > maxLng) maxLng = p.longitude;
     }
 
-    final bounds = LatLngBounds(
-      LatLng(minLat, minLng),
-      LatLng(maxLat, maxLng),
-    );
+    final bounds = LatLngBounds(LatLng(minLat, minLng), LatLng(maxLat, maxLng));
 
     _mapController.fitCamera(
-      CameraFit.bounds(
-        bounds: bounds,
-        padding: const EdgeInsets.all(48),
-      ),
+      CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(48)),
     );
   }
 
@@ -139,15 +175,11 @@ class _DriverMapViewState extends State<DriverMapView> {
     final driverPos = LatLng(shift.currentLat, shift.currentLng);
     final activeOrders = shift.myActiveOrders;
 
-    // Synchronize selected order if it was delivered or removed
-    if (_selectedOrder != null && !activeOrders.any((o) => o.id == _selectedOrder!.id)) {
-      _selectedOrder = null;
-      _routePoints = [];
-      _routedOrderId = null;
-    }
-
-    final currentTarget = _selectedOrder ?? (activeOrders.isNotEmpty ? activeOrders.first : null);
-    _updateRoute(driverPos, currentTarget, activeOrders);
+    final selected = activeOrders
+        .where((order) => order.id == _selectedOrder?.id)
+        .firstOrNull;
+    final currentTarget = selected ?? activeOrders.firstOrNull;
+    _queueRoutes(driverPos, currentTarget, activeOrders, shift.hasRecentFix);
 
     final markers = <Marker>[
       // Driver Marker
@@ -168,7 +200,11 @@ class _DriverMapViewState extends State<DriverMapView> {
               ),
             ],
           ),
-          child: const Icon(Icons.navigation_rounded, color: Colors.white, size: 24),
+          child: const Icon(
+            Icons.navigation_rounded,
+            color: Colors.white,
+            size: 24,
+          ),
         ),
       ),
     ];
@@ -178,7 +214,9 @@ class _DriverMapViewState extends State<DriverMapView> {
       final order = activeOrders[i];
       final isSelected = currentTarget?.id == order.id;
       final stopNumber =
-          (order.deliverySequence != null && order.deliverySequence! > 0) ? order.deliverySequence! : (i + 1);
+          (order.deliverySequence != null && order.deliverySequence! > 0)
+          ? order.deliverySequence!
+          : (i + 1);
 
       markers.add(
         Marker(
@@ -189,7 +227,6 @@ class _DriverMapViewState extends State<DriverMapView> {
             onTap: () {
               setState(() {
                 _selectedOrder = order;
-                _routedOrderId = null;
               });
             },
             child: AnimatedContainer(
@@ -203,7 +240,8 @@ class _DriverMapViewState extends State<DriverMapView> {
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: (isSelected ? Colors.black : const Color(0xFFEF4444)).withValues(alpha: 0.35),
+                    color: (isSelected ? Colors.black : const Color(0xFFEF4444))
+                        .withValues(alpha: 0.35),
                     blurRadius: isSelected ? 8 : 5,
                     offset: const Offset(0, 2),
                   ),
@@ -255,7 +293,9 @@ class _DriverMapViewState extends State<DriverMapView> {
               minZoom: 3.0,
               maxZoom: 18.5,
               errorTileCallback: (tile, error, stackTrace) {
-                debugPrint('Driver map tile load error: $error at ${tile.coordinates}');
+                debugPrint(
+                  'Driver map tile load error: $error at ${tile.coordinates}',
+                );
               },
             ),
             if (_fullDayRoutePoints.isNotEmpty || _routePoints.isNotEmpty)
@@ -301,7 +341,11 @@ class _DriverMapViewState extends State<DriverMapView> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 22),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: Color(0xFFD97706),
+                    size: 22,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -319,10 +363,15 @@ class _DriverMapViewState extends State<DriverMapView> {
                     style: TextButton.styleFrom(
                       backgroundColor: const Color(0xFFD97706),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
                     ),
                     onPressed: () async {
                       if (!shift.isLocationServiceEnabled) {
@@ -332,8 +381,13 @@ class _DriverMapViewState extends State<DriverMapView> {
                       }
                     },
                     child: Text(
-                      !shift.isLocationServiceEnabled ? 'تفعيل GPS' : 'منح الإذن',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      !shift.isLocationServiceEnabled
+                          ? 'تفعيل GPS'
+                          : 'منح الإذن',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -360,7 +414,9 @@ class _DriverMapViewState extends State<DriverMapView> {
                     width: 10,
                     height: 10,
                     decoration: BoxDecoration(
-                      color: shift.isOnShift ? const Color(0xFF10B981) : Colors.grey,
+                      color: shift.isOnShift
+                          ? const Color(0xFF10B981)
+                          : Colors.grey,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -378,7 +434,10 @@ class _DriverMapViewState extends State<DriverMapView> {
                   ),
                   if (_routeDurationLabel != null) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.primarySoft,
                         borderRadius: BorderRadius.circular(6),
@@ -436,11 +495,7 @@ class _DriverMapViewState extends State<DriverMapView> {
             left: 16,
             right: 16,
             bottom: 16,
-            child: _buildRouteCard(
-              currentTarget,
-              shift,
-              driverPos,
-            ),
+            child: _buildRouteCard(currentTarget, shift, driverPos),
           ),
       ],
     );
@@ -480,7 +535,11 @@ class _DriverMapViewState extends State<DriverMapView> {
     );
   }
 
-  Widget _buildRouteCard(OrderEntity order, DriverShiftProvider shift, LatLng driverPos) {
+  Widget _buildRouteCard(
+    OrderEntity order,
+    DriverShiftProvider shift,
+    LatLng driverPos,
+  ) {
     final distanceKm = GeoCalculator.distanceBetweenKm(
       driverPos.latitude,
       driverPos.longitude,
@@ -552,7 +611,8 @@ class _DriverMapViewState extends State<DriverMapView> {
                   text: 'اتصال بالعميل',
                   icon: Icons.phone_rounded,
                   height: 38,
-                  onPressed: () => NavigationService.callPhoneNumber(order.customerPhone),
+                  onPressed: () =>
+                      NavigationService.callPhoneNumber(order.customerPhone),
                   variant: ButtonVariant.outline,
                 ),
               ),
@@ -569,24 +629,32 @@ class _DriverMapViewState extends State<DriverMapView> {
                   textColor: Colors.white,
                   height: 38,
                   onPressed: () async {
-                    final custPos = LatLng(order.destinationLat, order.destinationLng);
+                    final custPos = LatLng(
+                      order.destinationLat,
+                      order.destinationLng,
+                    );
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('جاري فتح واتساب مع حساب المسافة ووقت الوصول...'),
+                        content: Text(
+                          'جاري فتح واتساب مع حساب المسافة ووقت الوصول...',
+                        ),
                         duration: Duration(seconds: 2),
                       ),
                     );
                     final freshDriverPos = await shift.getFreshestLocation();
-                    final result = await sl<WhatsAppNotificationService>().notifyCustomerViaWhatsApp(
-                      recipientPhone: order.customerPhone,
-                      orderNumber: order.trackingNumber,
-                      driverLocation: freshDriverPos,
-                      customerLocation: custPos,
-                    );
+                    final result = await sl<WhatsAppNotificationService>()
+                        .notifyCustomerViaWhatsApp(
+                          recipientPhone: order.customerPhone,
+                          orderNumber: order.trackingNumber,
+                          driverLocation: freshDriverPos,
+                          customerLocation: custPos,
+                        );
                     if (!result.success && mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(result.errorMessage ?? 'تعذر فتح تطبيق واتساب'),
+                          content: Text(
+                            result.errorMessage ?? 'تعذر فتح تطبيق واتساب',
+                          ),
                           backgroundColor: AppColors.error,
                         ),
                       );
@@ -607,17 +675,19 @@ class _DriverMapViewState extends State<DriverMapView> {
                       order: order,
                       onMarkPickedUp: () => shift.markOrderPickedUp(order.id),
                       onMarkDelivered: () => shift.markOrderDelivered(order.id),
-                      onMarkDeliveredWithPod: ({
-                        required paymentMethod,
-                        podReceiptUrl,
-                        driverNotes,
-                      }) => shift.markOrderDelivered(
-                        order.id,
-                        paymentMethod: paymentMethod,
-                        podReceiptUrl: podReceiptUrl,
-                        driverNotes: driverNotes,
-                      ),
-                      onMarkFailed: (reason) => shift.markOrderFailed(order.id, reason),
+                      onMarkDeliveredWithPod:
+                          ({
+                            required paymentMethod,
+                            podReceiptUrl,
+                            driverNotes,
+                          }) => shift.markOrderDelivered(
+                            order.id,
+                            paymentMethod: paymentMethod,
+                            podReceiptUrl: podReceiptUrl,
+                            driverNotes: driverNotes,
+                          ),
+                      onMarkFailed: (reason) =>
+                          shift.markOrderFailed(order.id, reason),
                     );
                   },
                   variant: ButtonVariant.secondary,

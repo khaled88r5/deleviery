@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/di/injection_container.dart';
@@ -89,19 +90,21 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
       return;
     }
 
-    // Set fallback geometry first
-    _roadGeometry = List.from(points);
+    if (points.length < 2) {
+      _isLoadingRoad = false;
+      return;
+    }
 
     try {
       final routing = sl<RoutingService>();
       final result = await routing.getMultiStopRoute(
         origin: points.first,
-        waypoints: points.length > 1 ? points.skip(1).toList() : [points.first],
+        waypoints: _sampleHistory(points),
       );
 
       if (mounted) {
         setState(() {
-          _roadGeometry = result.routeGeometry;
+          _roadGeometry = result.isRealRoad ? result.routeGeometry : [];
           _isLoadingRoad = false;
         });
         _fitMapBounds();
@@ -112,6 +115,14 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
         setState(() => _isLoadingRoad = false);
       }
     }
+  }
+
+  List<LatLng> _sampleHistory(List<LatLng> points) {
+    final count = points.length < 26 ? points.length : 26;
+    return [
+      for (int i = 1; i < count; i++)
+        points[(i * (points.length - 1) / (count - 1)).round()],
+    ];
   }
 
   void _fitMapBounds() {
@@ -135,17 +146,11 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
     }
 
     // Add safe margin
-    final bounds = LatLngBounds(
-      LatLng(minLat, minLng),
-      LatLng(maxLat, maxLng),
-    );
+    final bounds = LatLngBounds(LatLng(minLat, minLng), LatLng(maxLat, maxLng));
 
     try {
       _mapController.fitCamera(
-        CameraFit.bounds(
-          bounds: bounds,
-          padding: const EdgeInsets.all(48),
-        ),
+        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(48)),
       );
     } catch (_) {}
   }
@@ -154,7 +159,9 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
   Widget build(BuildContext context) {
     final shift = widget.shift;
     final points = shift.routePoints;
-    final initialCenter = points.isNotEmpty ? points.first : const LatLng(30.0444, 31.2357);
+    final initialCenter = points.isNotEmpty
+        ? points.first
+        : const LatLng(30.0444, 31.2357);
 
     final markers = <Marker>[];
 
@@ -171,10 +178,18 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2.5),
               boxShadow: const [
-                BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
               ],
             ),
-            child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 24),
+            child: const Icon(
+              Icons.storefront_rounded,
+              color: Colors.white,
+              size: 24,
+            ),
           ),
         ),
       );
@@ -190,8 +205,8 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
       final markerColor = isDelivered
           ? const Color(0xFF16A34A)
           : isFailed
-              ? const Color(0xFFDC2626)
-              : const Color(0xFFD97706);
+          ? const Color(0xFFDC2626)
+          : const Color(0xFFD97706);
 
       markers.add(
         Marker(
@@ -221,17 +236,25 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
               ),
               child: Center(
                 child: isDelivered
-                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 22)
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      )
                     : isFailed
-                        ? const Icon(Icons.close_rounded, color: Colors.white, size: 22)
-                        : Text(
-                            '${i + 1}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
+                    ? const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      )
+                    : Text(
+                        '${i + 1}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
               ),
             ),
           ),
@@ -248,11 +271,17 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
           height: 48,
           child: Container(
             decoration: BoxDecoration(
-              color: shift.isActive ? AppColors.primary : const Color(0xFFDC2626),
+              color: shift.isActive
+                  ? AppColors.primary
+                  : const Color(0xFFDC2626),
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2.5),
               boxShadow: const [
-                BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
               ],
             ),
             child: Icon(
@@ -296,11 +325,17 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.route_rounded, color: AppColors.primary, size: 20),
+                        const Icon(
+                          Icons.route_rounded,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'مسار عمل السائق: ${shift.driverName}',
-                          style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+                          style: AppTypography.titleMedium.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ],
                     ),
@@ -327,7 +362,7 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
               children: [
                 _buildStatBadge(
                   icon: Icons.speed_rounded,
-                  label: 'مسار الشوارع',
+                  label: 'مسار تقديري من نقاط GPS',
                   value: '${shift.distanceKm.toStringAsFixed(1)} كم',
                   color: const Color(0xFF2563EB),
                   bgColor: const Color(0xFFEFF6FF),
@@ -336,7 +371,8 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                 _buildStatBadge(
                   icon: Icons.check_circle_rounded,
                   label: 'طلبات اليوم',
-                  value: '${_displayOrders.isNotEmpty ? _displayOrders.length : shift.completedOrdersCount} طلب',
+                  value:
+                      '${_displayOrders.isNotEmpty ? _displayOrders.length : shift.completedOrdersCount} طلب',
                   color: const Color(0xFF16A34A),
                   bgColor: const Color(0xFFDCFCE7),
                 ),
@@ -359,7 +395,9 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
             child: Stack(
               children: [
                 ClipRRect(
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(24),
+                  ),
                   child: FlutterMap(
                     mapController: _mapController,
                     options: MapOptions(
@@ -378,7 +416,8 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                     ),
                     children: [
                       TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                         fallbackUrl: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
                         userAgentPackageName: 'com.example.deleviery',
                         maxNativeZoom: 19,
@@ -410,11 +449,16 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                     top: 12,
                     left: 16,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
-                        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black12, blurRadius: 4),
+                        ],
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
@@ -425,7 +469,10 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                           SizedBox(width: 8),
-                          Text('جاري تحميل مسار الشوارع الفعلي...', style: TextStyle(fontSize: 11)),
+                          Text(
+                            'جاري إعادة بناء المسار من نقاط GPS...',
+                            style: TextStyle(fontSize: 11),
+                          ),
                         ],
                       ),
                     ),
@@ -470,14 +517,18 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [
-          BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4)),
+          BoxShadow(
+            color: Colors.black26,
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
         ],
         border: Border.all(
           color: isDelivered
               ? const Color(0xFF16A34A)
               : isFailed
-                  ? const Color(0xFFDC2626)
-                  : AppColors.primary,
+              ? const Color(0xFFDC2626)
+              : AppColors.primary,
           width: 1.5,
         ),
       ),
@@ -494,19 +545,22 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                     isDelivered
                         ? Icons.check_circle_rounded
                         : isFailed
-                            ? Icons.cancel_rounded
-                            : Icons.local_shipping_rounded,
+                        ? Icons.cancel_rounded
+                        : Icons.local_shipping_rounded,
                     color: isDelivered
                         ? const Color(0xFF16A34A)
                         : isFailed
-                            ? const Color(0xFFDC2626)
-                            : AppColors.primary,
+                        ? const Color(0xFFDC2626)
+                        : AppColors.primary,
                     size: 20,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     order.customerName,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
                   ),
                 ],
               ),
@@ -521,7 +575,10 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
           const SizedBox(height: 6),
           Text(
             'العنوان: ${order.deliveryAddress}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 4),
           Row(
@@ -529,15 +586,21 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: isDelivered ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                  color: isDelivered
+                      ? const Color(0xFFDCFCE7)
+                      : const Color(0xFFFEE2E2),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  isDelivered ? 'تم التسليم بنجاح' : (isFailed ? 'فشل التسليم' : 'قيد التوصيل'),
+                  isDelivered
+                      ? 'تم التسليم بنجاح'
+                      : (isFailed ? 'فشل التسليم' : 'قيد التوصيل'),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: isDelivered ? const Color(0xFF15803D) : const Color(0xFF991B1B),
+                    color: isDelivered
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFF991B1B),
                   ),
                 ),
               ),
@@ -545,17 +608,27 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
               if (order.codAmount > 0)
                 Text(
                   'المبلغ: ${Formatters.formatCurrency(order.codAmount)} (${order.paymentMethod?.name.toUpperCase() ?? 'CASH'})',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 )
               else
-                const Text('مدفوع مسبقاً', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                const Text(
+                  'مدفوع مسبقاً',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
             ],
           ),
           if (order.driverNotes != null && order.driverNotes!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               'ملاحظة السائق: ${order.driverNotes}',
-              style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppColors.textMuted),
+              style: const TextStyle(
+                fontSize: 11,
+                fontStyle: FontStyle.italic,
+                color: AppColors.textMuted,
+              ),
             ),
           ],
           const SizedBox(height: 8),
@@ -563,10 +636,16 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () => NavigationService.callPhoneNumber(order.customerPhone),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () =>
+                      NavigationService.callPhoneNumber(order.customerPhone),
                   icon: const Icon(Icons.phone_rounded, size: 16),
-                  label: const Text('اتصال بالعميل', style: TextStyle(fontSize: 12)),
+                  label: const Text(
+                    'اتصال بالعميل',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -585,7 +664,10 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                     );
                   },
                   icon: const Icon(Icons.navigation_rounded, size: 16),
-                  label: const Text('موقع التسليم', style: TextStyle(fontSize: 12)),
+                  label: const Text(
+                    'موقع التسليم',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               ),
             ],
@@ -619,7 +701,11 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
                 Expanded(
                   child: Text(
                     label,
-                    style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -628,7 +714,11 @@ class _DriverShiftRouteModalState extends State<DriverShiftRouteModal> {
             const SizedBox(height: 2),
             Text(
               value,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
           ],

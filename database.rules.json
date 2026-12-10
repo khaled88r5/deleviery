@@ -1,0 +1,23 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "driver_locations": {
+      ".read": "auth != null && auth.token.dispatch_admin === true",
+      "$driver": {
+        ".read": "auth != null && auth.token.driver_id === $driver",
+        ".write": "auth != null && auth.token.driver_id === $driver",
+        ".validate": "newData.hasChildren(['lat', 'lng', 'capturedAt', 'updatedAt', 'status'])",
+        "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+        "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+        "capturedAt": { ".validate": "newData.isNumber() && newData.val() >= now - 60000 && newData.val() <= now + 15000" },
+        "updatedAt": { ".validate": "newData.isNumber() && newData.val() >= now - 15000 && newData.val() <= now + 15000" },
+        "status": { ".validate": "newData.val() === 'onShift'" },
+        "accuracy": { ".validate": "newData.isNumber()" },
+        "heading": { ".validate": "newData.isNumber()" },
+        "speed": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

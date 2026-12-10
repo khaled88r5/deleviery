@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/services/location_link_parser.dart';
@@ -38,9 +39,13 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
   final TextEditingController _linkController = TextEditingController();
-  final TextEditingController _codController = TextEditingController(text: '0.0');
+  final TextEditingController _codController = TextEditingController(
+    text: '0.0',
+  );
   final TextEditingController _notesController = TextEditingController();
-  final TextEditingController _descController = TextEditingController(text: 'طرد قياسي');
+  final TextEditingController _descController = TextEditingController(
+    text: 'طرد قياسي',
+  );
 
   double _lat = 30.0444;
   double _lng = 31.2357;
@@ -55,9 +60,16 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
   @override
   void initState() {
     super.initState();
-    final randomSuffix = (DateTime.now().millisecondsSinceEpoch % 1000).toString().padLeft(3, '0');
-    _trackingController = TextEditingController(text: 'TRK-2026-CAI-$randomSuffix');
-    _selectedZone = ZoneDetectorService.detectZone(latitude: _lat, longitude: _lng);
+    final randomSuffix = (DateTime.now().millisecondsSinceEpoch % 1000)
+        .toString()
+        .padLeft(3, '0');
+    _trackingController = TextEditingController(
+      text: 'TRK-2026-CAI-$randomSuffix',
+    );
+    _selectedZone = ZoneDetectorService.detectZone(
+      latitude: _lat,
+      longitude: _lng,
+    );
   }
 
   @override
@@ -79,14 +91,19 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
 
     final parsed = LocationLinkParser.parseLocation(text);
     if (parsed != null) {
-      final detectedZone = ZoneDetectorService.detectZone(latitude: parsed.latitude, longitude: parsed.longitude);
+      final detectedZone = ZoneDetectorService.detectZone(
+        latitude: parsed.latitude,
+        longitude: parsed.longitude,
+      );
       setState(() {
         _lat = parsed.latitude;
         _lng = parsed.longitude;
         _selectedZone = detectedZone;
-        _linkFeedbackMessage = 'تم استخراج الإحداثيات وتحديد المنطقة تلقائياً: $detectedZone';
+        _linkFeedbackMessage =
+            'تم استخراج الإحداثيات وتحديد المنطقة تلقائياً: $detectedZone';
         if (_addressController.text.trim().isEmpty) {
-          _addressController.text = 'موقع مستخرج من الرابط (${_lat.toStringAsFixed(3)}, ${_lng.toStringAsFixed(3)})';
+          _addressController.text =
+              'موقع مستخرج من الرابط (${_lat.toStringAsFixed(3)}, ${_lng.toStringAsFixed(3)})';
         }
       });
     } else {
@@ -104,13 +121,17 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
     );
 
     if (picked != null) {
-      final detectedZone = ZoneDetectorService.detectZone(latitude: picked.latitude, longitude: picked.longitude);
+      final detectedZone = ZoneDetectorService.detectZone(
+        latitude: picked.latitude,
+        longitude: picked.longitude,
+      );
       setState(() {
         _lat = picked.latitude;
         _lng = picked.longitude;
         _selectedZone = detectedZone;
         if (_addressController.text.trim().isEmpty) {
-          _addressController.text = 'موقع محدد على الخريطة (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})';
+          _addressController.text =
+              'موقع محدد على الخريطة (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})';
         }
       });
     }
@@ -120,7 +141,9 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
     if (!_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('يرجى ملء الحقول الإلزامية: رقم التتبع، اسم العميل، الهاتف، والعنوان.'),
+          content: Text(
+            'يرجى ملء الحقول الإلزامية: رقم التتبع، اسم العميل، الهاتف، والعنوان.',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -135,7 +158,9 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
 
       String? driverName;
       if (_selectedDriverId != null) {
-        final match = driverProvider.drivers.where((d) => d.id == _selectedDriverId).toList();
+        final match = driverProvider.drivers
+            .where((d) => d.id == _selectedDriverId)
+            .toList();
         if (match.isNotEmpty) {
           driverName = match.first.name;
         }
@@ -157,34 +182,37 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
         deliveryNotes: _notesController.text.trim(),
         destinationLat: _lat,
         destinationLng: _lng,
-        status: _selectedDriverId != null ? OrderStatus.assigned : OrderStatus.pending,
+        status: _selectedDriverId != null
+            ? OrderStatus.assigned
+            : OrderStatus.pending,
         assignedDriverId: _selectedDriverId,
         assignedDriverName: driverName,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         assignedAt: _selectedDriverId != null ? DateTime.now() : null,
-        packageDescription: _descController.text.trim().isNotEmpty ? _descController.text.trim() : 'طرد قياسي',
+        packageDescription: _descController.text.trim().isNotEmpty
+            ? _descController.text.trim()
+            : 'طرد قياسي',
         codAmount: double.tryParse(_codController.text.trim()) ?? 0.0,
         zone: _selectedZone,
       );
 
-      final success = await orderProvider.createOrder(newOrder).timeout(
-        const Duration(seconds: 4),
-        onTimeout: () => true,
-      );
+      final success = await orderProvider.createOrder(newOrder);
 
       if (!mounted) return;
 
-      Navigator.of(context).pop();
+      if (success) Navigator.of(context).pop();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             success
                 ? 'تم إنشاء الطلب $tracking بنجاح وإدراجه في قائمة الشحنات ✓'
-                : 'تم حفظ الطلب محلياً بنجاح وسيتزامن تلقائياً فور توفر الاتصال.',
+                : 'لم يتم حفظ التغيير. تحقق من الاتصال وحاول تاني.',
           ),
-          backgroundColor: success ? AppColors.statusDelivered : const Color(0xFFD97706),
+          backgroundColor: success
+              ? AppColors.statusDelivered
+              : const Color(0xFFD97706),
         ),
       );
     } catch (e) {
@@ -192,7 +220,9 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('حدث خطأ أثناء حفظ الطلب: $e. تأكد من صحة البيانات والمحاولة مجدداً.'),
+            content: Text(
+              'حدث خطأ أثناء حفظ الطلب: $e. تأكد من صحة البيانات والمحاولة مجدداً.',
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -207,7 +237,9 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
   @override
   Widget build(BuildContext context) {
     final driverProvider = context.watch<DriverProvider>();
-    final activeDrivers = driverProvider.drivers.where((d) => !d.isInactive).toList();
+    final activeDrivers = driverProvider.drivers
+        .where((d) => !d.isInactive)
+        .toList();
 
     return Container(
       decoration: const BoxDecoration(
@@ -250,15 +282,25 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary, size: 24),
+                  child: const Icon(
+                    Icons.add_shopping_cart_rounded,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('إنشاء طلب جديد يدوياً', style: AppTypography.titleLarge),
-                      Text('إضافة بيانات العميل وموقع التسليم وإسناد السائق', style: AppTypography.bodySmall),
+                      Text(
+                        'إنشاء طلب جديد يدوياً',
+                        style: AppTypography.titleLarge,
+                      ),
+                      Text(
+                        'إضافة بيانات العميل وموقع التسليم وإسناد السائق',
+                        style: AppTypography.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -281,13 +323,17 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                       label: 'رقم التتبع (Tracking Number)',
                       controller: _trackingController,
                       prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null,
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'مطلوب' : null,
                     ),
                     const SizedBox(height: 10),
 
                     // Auto-detected Zone Banner
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF0FDF4),
                         borderRadius: BorderRadius.circular(12),
@@ -298,7 +344,11 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 18),
+                              const Icon(
+                                Icons.verified_rounded,
+                                color: Color(0xFF16A34A),
+                                size: 18,
+                              ),
                               const SizedBox(width: 8),
                               const Expanded(
                                 child: Text(
@@ -311,9 +361,14 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                                 ),
                               ),
                               InkWell(
-                                onTap: () => setState(() => _showManualZoneOverride = !_showManualZoneOverride),
+                                onTap: () => setState(
+                                  () => _showManualZoneOverride =
+                                      !_showManualZoneOverride,
+                                ),
                                 child: Text(
-                                  _showManualZoneOverride ? 'إخفاء' : 'تعديل يدوي',
+                                  _showManualZoneOverride
+                                      ? 'إخفاء'
+                                      : 'تعديل يدوي',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     color: AppColors.primary,
@@ -336,19 +391,37 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                           if (_showManualZoneOverride) ...[
                             const SizedBox(height: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: AppColors.surfaceBorder),
+                                border: Border.all(
+                                  color: AppColors.surfaceBorder,
+                                ),
                               ),
                               child: DropdownButtonHideUnderline(
                                 child: DropdownButton<String>(
                                   value: _selectedZone,
                                   isExpanded: true,
-                                  items: _zones.map((z) => DropdownMenuItem(value: z, child: Text(z, style: const TextStyle(fontSize: 12)))).toList(),
+                                  items: _zones
+                                      .map(
+                                        (z) => DropdownMenuItem(
+                                          value: z,
+                                          child: Text(
+                                            z,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
                                   onChanged: (val) {
-                                    if (val != null) setState(() => _selectedZone = val);
+                                    if (val != null) {
+                                      setState(() => _selectedZone = val);
+                                    }
                                   },
                                 ),
                               ),
@@ -367,8 +440,13 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                             label: 'اسم العميل',
                             hint: 'اسم العميل',
                             controller: _nameController,
-                            prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
-                            validator: (v) => v == null || v.trim().isEmpty ? 'يرجى كتابة اسم العميل' : null,
+                            prefixIcon: const Icon(
+                              Icons.person_outline_rounded,
+                              size: 20,
+                            ),
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'يرجى كتابة اسم العميل'
+                                : null,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -378,8 +456,13 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                             hint: '01xxxxxxxxx',
                             controller: _phoneController,
                             keyboardType: TextInputType.phone,
-                            prefixIcon: const Icon(Icons.phone_outlined, size: 20),
-                            validator: (v) => v == null || v.trim().isEmpty ? 'يرجى كتابة رقم الهاتف' : null,
+                            prefixIcon: const Icon(
+                              Icons.phone_outlined,
+                              size: 20,
+                            ),
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'يرجى كتابة رقم الهاتف'
+                                : null,
                           ),
                         ),
                       ],
@@ -387,7 +470,12 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                     const SizedBox(height: 14),
 
                     // Location / Address Selection Section
-                    Text('موقع وعنوان التسليم', style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700)),
+                    Text(
+                      'موقع وعنوان التسليم',
+                      style: AppTypography.titleSmall.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 6),
 
                     // 1. Written address
@@ -395,7 +483,10 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                       label: 'العنوان المكتوب',
                       hint: 'العنوان بالتفصيل',
                       controller: _addressController,
-                      prefixIcon: const Icon(Icons.home_work_outlined, size: 20),
+                      prefixIcon: const Icon(
+                        Icons.home_work_outlined,
+                        size: 20,
+                      ),
                     ),
                     const SizedBox(height: 10),
 
@@ -407,7 +498,10 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                             label: 'أو الصق رابط موقع من خرائط جوجل / إحداثيات',
                             hint: 'رابط الخريطة أو الإحداثيات',
                             controller: _linkController,
-                            prefixIcon: const Icon(Icons.link_rounded, size: 20),
+                            prefixIcon: const Icon(
+                              Icons.link_rounded,
+                              size: 20,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -430,7 +524,9 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: _linkFeedbackMessage!.contains('بنجاح') ? const Color(0xFF16A34A) : AppColors.error,
+                          color: _linkFeedbackMessage!.contains('بنجاح')
+                              ? const Color(0xFF16A34A)
+                              : AppColors.error,
                         ),
                       ),
                     ],
@@ -441,15 +537,26 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                       onTap: _pickOnMap,
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.primarySoft.withValues(alpha: 0.5),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.6)),
+                          border: Border.all(
+                            color: AppColors.primaryLight.withValues(
+                              alpha: 0.6,
+                            ),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.map_rounded, color: AppColors.primary, size: 22),
+                            const Icon(
+                              Icons.map_rounded,
+                              color: AppColors.primary,
+                              size: 22,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -457,16 +564,27 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                                 children: [
                                   const Text(
                                     'تحديد الموقع تفاعلياً على الخريطة',
-                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.primary),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: AppColors.primary,
+                                    ),
                                   ),
                                   Text(
                                     'الإحداثيات الحالية: ${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)}',
-                                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.primary),
+                            const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 14,
+                              color: AppColors.primary,
+                            ),
                           ],
                         ),
                       ),
@@ -480,8 +598,13 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                           child: CustomTextField(
                             label: 'المبلغ المطلوب تحصيله (COD - ج.م)',
                             controller: _codController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            prefixIcon: const Icon(Icons.payments_outlined, size: 20),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.payments_outlined,
+                              size: 20,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -489,7 +612,10 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                           child: CustomTextField(
                             label: 'وصف الشحنة',
                             controller: _descController,
-                            prefixIcon: const Icon(Icons.inventory_2_outlined, size: 20),
+                            prefixIcon: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 20,
+                            ),
                           ),
                         ),
                       ],
@@ -507,10 +633,18 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                     const SizedBox(height: 14),
 
                     // Driver Assignment Dropdown
-                    Text('إسناد لسائق (اختياري)', style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700)),
+                    Text(
+                      'إسناد لسائق (اختياري)',
+                      style: AppTypography.titleSmall.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.surface,
                         borderRadius: BorderRadius.circular(10),
@@ -520,16 +654,23 @@ class _CreateOrderModalState extends State<CreateOrderModal> {
                         child: DropdownButton<String?>(
                           value: _selectedDriverId,
                           isExpanded: true,
-                          hint: const Text('ترك الطلب معلقاً (Pending - بدون سائق)', style: TextStyle(fontSize: 13)),
+                          hint: const Text(
+                            'ترك الطلب معلقاً (Pending - بدون سائق)',
+                            style: TextStyle(fontSize: 13),
+                          ),
                           items: [
                             const DropdownMenuItem<String?>(
                               value: null,
-                              child: Text('ترك الطلب معلقاً (Pending - بدون سائق)'),
+                              child: Text(
+                                'ترك الطلب معلقاً (Pending - بدون سائق)',
+                              ),
                             ),
                             ...activeDrivers.map(
                               (d) => DropdownMenuItem<String?>(
                                 value: d.id,
-                                child: Text('${d.name} (${d.vehicleType} • ${d.assignedZone})'),
+                                child: Text(
+                                  '${d.name} (${d.vehicleType} • ${d.assignedZone})',
+                                ),
                               ),
                             ),
                           ],

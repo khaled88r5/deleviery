@@ -1,7 +1,9 @@
+import '../../../../core/services/driver_location_service.dart';
+
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
-import '../../../../core/di/injection_container.dart';
-import '../../../../core/services/live_location_sync_service.dart';
+
 import '../../domain/entities/driver_entity.dart';
 import '../../domain/repositories/driver_repository.dart';
 import '../../data/models/driver_model.dart';
@@ -9,6 +11,40 @@ import '../../data/models/driver_model.dart';
 class DriverProvider extends ChangeNotifier {
   final DriverRepository driverRepository;
   StreamSubscription? _locationSub;
+  StreamSubscription<Map<String, DriverLiveLocation>>? _liveSub;
+  Map<String, DriverLiveLocation> _live = {};
+
+  Timer? _liveClock;
+  String? liveFeedError;
+
+  void startLiveFeed(DriverLocationService service) {
+    if (_liveSub != null) return;
+    _liveSub = service.watchAllLocations().listen(
+      (positions) {
+        _live = positions;
+        liveFeedError = null;
+        notifyListeners();
+      },
+      onError: (Object _) {
+        liveFeedError = 'تعذر الاتصال بمواقع السائقين المباشرة.';
+        notifyListeners();
+      },
+    );
+    _liveClock = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => notifyListeners(),
+    );
+  }
+
+  void stopLiveFeed() {
+    unawaited(_liveSub?.cancel());
+    _liveSub = null;
+    _liveClock?.cancel();
+    _liveClock = null;
+    _live = {};
+    liveFeedError = null;
+  }
+
   StreamSubscription<List<DriverEntity>>? _driversSub;
 
   List<DriverEntity> _drivers = [];
@@ -27,7 +63,7 @@ class DriverProvider extends ChangeNotifier {
   void _listenToDriversStream() {
     _driversSub?.cancel();
     _driversSub = driverRepository.driversStream?.listen((liveDrivers) {
-      if (liveDrivers.isNotEmpty) {
+      {
         _drivers = liveDrivers;
         _isLoading = false;
         notifyListeners();
@@ -68,18 +104,6 @@ class DriverProvider extends ChangeNotifier {
         debugPrint('⚠️ Error updating driver live location: $e');
       }
     });
-
-    // Cross-device cloud sync (Phone <--> Laptop via ntfy PubSub)
-    if (sl.isRegistered<LiveLocationSyncService>()) {
-      final sync = sl<LiveLocationSyncService>();
-      sync.onLocationReceived = (driverId, lat, lng, status) {
-        driverRepository.updateDriverLocation(driverId, lat, lng);
-      };
-      sync.onDriverCreated = applyCloudDriverCreated;
-      sync.onDriverUpdated = applyCloudDriverUpdated;
-      sync.onDriverDeleted = applyCloudDriverDeleted;
-      sync.startSync();
-    }
   }
 
   Future<void> updateDriverLocation(String id, double lat, double lng) async {
@@ -90,14 +114,25 @@ class DriverProvider extends ChangeNotifier {
   void dispose() {
     _locationSub?.cancel();
     _driversSub?.cancel();
-    if (sl.isRegistered<LiveLocationSyncService>()) {
-      sl<LiveLocationSyncService>().stopAdminSync();
-    }
+    stopLiveFeed();
     super.dispose();
   }
 
-  List<DriverEntity> get drivers => _drivers;
-  List<DriverEntity> get activeDrivers => _drivers.where((d) => !d.isInactive).toList();
+  List<DriverEntity> get drivers => _drivers.map((d) {
+    final position = _live[d.id];
+    if (position == null ||
+        d is! DriverModel ||
+        d.status != DriverStatus.onShift) {
+      return d;
+    }
+    return d.copyWith(
+      currentLatitude: position.latitude,
+      currentLongitude: position.longitude,
+      lastLocationUpdate: position.updatedAt,
+    );
+  }).toList();
+  List<DriverEntity> get activeDrivers =>
+      _drivers.where((d) => !d.isInactive).toList();
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
@@ -106,10 +141,13 @@ class DriverProvider extends ChangeNotifier {
 
   List<DriverEntity> get filteredDrivers {
     return _drivers.where((driver) {
-      if (_selectedStatusFilter != null && driver.status != _selectedStatusFilter) {
+      if (_selectedStatusFilter != null &&
+          driver.status != _selectedStatusFilter) {
         return false;
       }
-      if (_selectedZoneFilter != null && _selectedZoneFilter != 'All' && driver.assignedZone != _selectedZoneFilter) {
+      if (_selectedZoneFilter != null &&
+          _selectedZoneFilter != 'All' &&
+          driver.assignedZone != _selectedZoneFilter) {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
@@ -125,9 +163,12 @@ class DriverProvider extends ChangeNotifier {
   }
 
   int get totalDriversCount => _drivers.length;
-  int get activeOnShiftCount => _drivers.where((d) => d.status == DriverStatus.onShift).length;
-  int get offDutyCount => _drivers.where((d) => d.status == DriverStatus.offDuty).length;
-  int get inactiveCount => _drivers.where((d) => d.status == DriverStatus.inactive).length;
+  int get activeOnShiftCount =>
+      _drivers.where((d) => d.status == DriverStatus.onShift).length;
+  int get offDutyCount =>
+      _drivers.where((d) => d.status == DriverStatus.offDuty).length;
+  int get inactiveCount =>
+      _drivers.where((d) => d.status == DriverStatus.inactive).length;
 
   List<String> get availableZones {
     final zones = _drivers.map((d) => d.assignedZone).toSet().toList();
@@ -171,7 +212,7 @@ class DriverProvider extends ChangeNotifier {
 
   DriverEntity? getDriverById(String id) {
     try {
-      return _drivers.firstWhere((d) => d.id == id);
+      return drivers.firstWhere((d) => d.id == id);
     } catch (_) {
       return null;
     }
@@ -185,13 +226,10 @@ class DriverProvider extends ChangeNotifier {
     bool success = false;
     result.fold(
       onSuccess: (created) {
+        _drivers.removeWhere((d) => d.id == created.id);
         _drivers.add(created);
         _errorMessage = null;
         success = true;
-
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastDriverCreated(created);
-        }
       },
       onError: (failure) {
         _errorMessage = failure.message;
@@ -218,10 +256,6 @@ class DriverProvider extends ChangeNotifier {
         }
         _errorMessage = null;
         success = true;
-
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastDriverUpdated(updated);
-        }
       },
       onError: (failure) {
         _errorMessage = failure.message;
@@ -255,15 +289,13 @@ class DriverProvider extends ChangeNotifier {
             maxConcurrentOrders: existing.maxConcurrentOrders,
             rating: existing.rating,
             totalDeliveriesCompleted: existing.totalDeliveriesCompleted,
-            shiftStartedAt: status == DriverStatus.onShift ? DateTime.now() : null,
+            shiftStartedAt: status == DriverStatus.onShift
+                ? DateTime.now()
+                : null,
             assignedZone: existing.assignedZone,
-            lastLocationUpdate: DateTime.now(),
+            lastLocationUpdate: existing.lastLocationUpdate,
           );
           _drivers[index] = updated;
-
-          if (sl.isRegistered<LiveLocationSyncService>()) {
-            sl<LiveLocationSyncService>().broadcastDriverUpdated(updated);
-          }
         }
         success = true;
         notifyListeners();
@@ -284,10 +316,6 @@ class DriverProvider extends ChangeNotifier {
       onSuccess: (_) {
         _drivers.removeWhere((d) => d.id == id);
         success = true;
-
-        if (sl.isRegistered<LiveLocationSyncService>()) {
-          sl<LiveLocationSyncService>().broadcastDriverDeleted(id);
-        }
 
         notifyListeners();
       },
@@ -335,7 +363,8 @@ class DriverProvider extends ChangeNotifier {
 
   void applyCloudDriverDeleted(String driverId) {
     try {
-      final updatedList = List<DriverEntity>.from(_drivers)..removeWhere((d) => d.id == driverId);
+      final updatedList = List<DriverEntity>.from(_drivers)
+        ..removeWhere((d) => d.id == driverId);
       _drivers = updatedList;
       driverRepository.deleteDriver(driverId);
       notifyListeners();

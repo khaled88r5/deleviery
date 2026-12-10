@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 import '../../../../core/widgets/custom_button.dart';
@@ -10,11 +11,7 @@ class AddEditDriverDialog extends StatefulWidget {
   final DriverEntity? driver;
   final Future<bool> Function(DriverModel driver) onSave;
 
-  const AddEditDriverDialog({
-    super.key,
-    this.driver,
-    required this.onSave,
-  });
+  const AddEditDriverDialog({super.key, this.driver, required this.onSave});
 
   static Future<bool?> show(
     BuildContext context, {
@@ -92,7 +89,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
     if (!_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('يرجى التأكد من ملء الحقول الإلزامية (اسم السائق، الهاتف، ورقم اللوحة).'),
+          content: Text(
+            'يرجى التأكد من ملء الحقول الإلزامية (اسم السائق، الهاتف، ورقم اللوحة).',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -104,7 +103,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
 
     try {
       final model = DriverModel(
-        id: widget.driver?.id ?? 'DRV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+        id:
+            widget.driver?.id ??
+            'DRV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
         name: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         email: _emailController.text.trim(),
@@ -121,10 +122,7 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
         lastLocationUpdate: widget.driver?.lastLocationUpdate ?? DateTime.now(),
       );
 
-      final success = await widget.onSave(model).timeout(
-        const Duration(seconds: 4),
-        onTimeout: () => true,
-      );
+      final success = await widget.onSave(model);
 
       if (!mounted) return;
 
@@ -133,10 +131,14 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
         SnackBar(
           content: Text(
             success
-                ? (isEdit ? 'تم تحديث بيانات السائق بنجاح ✓' : 'تم تسجيل وإضافة السائق الجديد بنجاح ✓')
-                : 'تم حفظ البيانات محلياً وسيتم المزامنة فور توفر اتصال بالإنترنت.',
+                ? (isEdit
+                      ? 'تم تحديث بيانات السائق بنجاح ✓'
+                      : 'تم تسجيل وإضافة السائق الجديد بنجاح ✓')
+                : 'لم يتم حفظ التغيير. تحقق من الاتصال وحاول تاني.',
           ),
-          backgroundColor: success ? AppColors.statusDelivered : const Color(0xFFD97706),
+          backgroundColor: success
+              ? AppColors.statusDelivered
+              : const Color(0xFFD97706),
         ),
       );
     } catch (e) {
@@ -144,7 +146,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('حدث خطأ أثناء حفظ بيانات السائق: $e. يرجى المحاولة مرة أخرى.'),
+            content: Text(
+              'حدث خطأ أثناء حفظ بيانات السائق: $e. يرجى المحاولة مرة أخرى.',
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -197,8 +201,13 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                     label: 'Full Name',
                     hint: 'e.g. Karim Mansour',
                     controller: _nameController,
-                    prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                    prefixIcon: const Icon(
+                      Icons.person_outline_rounded,
+                      size: 20,
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Name is required'
+                        : null,
                   ),
                   const SizedBox(height: 14),
 
@@ -211,8 +220,13 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                           hint: '+20 100...',
                           controller: _phoneController,
                           keyboardType: TextInputType.phone,
-                          prefixIcon: const Icon(Icons.phone_outlined, size: 20),
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Phone is required' : null,
+                          prefixIcon: const Icon(
+                            Icons.phone_outlined,
+                            size: 20,
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Phone is required'
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -222,8 +236,13 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                           hint: 'driver@delivery.com',
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
-                          prefixIcon: const Icon(Icons.email_outlined, size: 20),
-                          validator: (v) => (v == null || !v.contains('@')) ? 'Valid email required' : null,
+                          prefixIcon: const Icon(
+                            Icons.email_outlined,
+                            size: 20,
+                          ),
+                          validator: (v) => (v == null || !v.contains('@'))
+                              ? 'Valid email required'
+                              : null,
                         ),
                       ),
                     ],
@@ -245,7 +264,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                       prefixIcon: Icon(Icons.two_wheeler_rounded, size: 20),
                       isDense: true,
                     ),
-                    items: _vehicleOptions.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                    items: _vehicleOptions
+                        .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                        .toList(),
                     onChanged: (val) => setState(() => _vehicleType = val!),
                   ),
                   const SizedBox(height: 14),
@@ -258,8 +279,13 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                           label: 'License Plate',
                           hint: 'CA-1234',
                           controller: _plateController,
-                          prefixIcon: const Icon(Icons.badge_outlined, size: 20),
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Plate is required' : null,
+                          prefixIcon: const Icon(
+                            Icons.badge_outlined,
+                            size: 20,
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Plate is required'
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -278,7 +304,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                             Row(
                               children: [
                                 IconButton.outlined(
-                                  onPressed: _maxOrders > 1 ? () => setState(() => _maxOrders--) : null,
+                                  onPressed: _maxOrders > 1
+                                      ? () => setState(() => _maxOrders--)
+                                      : null,
                                   icon: const Icon(Icons.remove, size: 16),
                                   visualDensity: VisualDensity.compact,
                                 ),
@@ -291,7 +319,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                                   ),
                                 ),
                                 IconButton.outlined(
-                                  onPressed: _maxOrders < 15 ? () => setState(() => _maxOrders++) : null,
+                                  onPressed: _maxOrders < 15
+                                      ? () => setState(() => _maxOrders++)
+                                      : null,
                                   icon: const Icon(Icons.add, size: 16),
                                   visualDensity: VisualDensity.compact,
                                 ),
@@ -319,7 +349,9 @@ class _AddEditDriverDialogState extends State<AddEditDriverDialog> {
                       prefixIcon: Icon(Icons.map_outlined, size: 20),
                       isDense: true,
                     ),
-                    items: _zoneOptions.map((z) => DropdownMenuItem(value: z, child: Text(z))).toList(),
+                    items: _zoneOptions
+                        .map((z) => DropdownMenuItem(value: z, child: Text(z)))
+                        .toList(),
                     onChanged: (val) => setState(() => _zone = val!),
                   ),
                   const SizedBox(height: 24),
